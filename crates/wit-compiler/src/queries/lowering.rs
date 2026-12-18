@@ -5,7 +5,9 @@ use crate::{
     Db, Text,
     access::{AnyFuncItemIndex, InterfaceIndex, NodeKind, Pointer, WorldIndex},
     ast::{self, AstNode, HasAttr, HasIdent as _},
-    diagnostics::{Diagnostics, DuplicateName, Location, MultiplePackageDocs, UnknownName},
+    diagnostics::{
+        Diagnostics, DuplicateName, Location, MultiplePackageDocs, SyntaxError, UnknownName,
+    },
     hir,
     queries::{
         Ast, FilePath, Package, SourceFile, Workspace,
@@ -453,15 +455,49 @@ pub(crate) fn lower_constructor(
     Some(hir::Constructor {
         docs: node.docs(ctx.src),
         params,
-        result: node.iter_result_lists().next().map(|list| {
-            let result = list.iter_tys().next().and_then(|ty| ty.result_opt());
-            Box::new(
-                result
-                    .and_then(|r| resolve_result(ctx, r))
-                    .unwrap_or(hir::Type::Error),
-            )
-        }),
+        result: node
+            .iter_result_lists()
+            .next()
+            .map(|list| Box::new(lower_constructor_result(ctx, list).unwrap_or(hir::Type::Error))),
     })
+}
+
+fn lower_constructor_result(ctx: Context<'_>, list: ast::ResultList<'_>) -> Option<hir::Type> {
+    if super::parsing::has_syntax_error(list.syntax()) {
+        return None;
+    }
+    let ty = list.iter_tys().next()?;
+    if let Some(result) = ty.result_opt() {
+        return resolve_result(ctx, result);
+    }
+
+    // Follow aliases for validation only. Keep the original reference in the HIR.
+    let named = resolve_user_defined_type(ctx, ty.id_opt()?)?;
+    let mut target = named.clone();
+    let mut visited = std::collections::HashSet::new();
+    while let hir::Type::UserDefinedType(reference) = target {
+        let TypeDefinitionMetadata::Alias(alias) =
+            super::namespace::type_metadata(ctx.db, ctx.ws, reference)?
+        else {
+            break;
+        };
+        if !visited.insert(alias.index(ctx.db)) {
+            break;
+        }
+        target = lower_type_alias(ctx.db, ctx.ws, alias)?.ty;
+    }
+    match target {
+        hir::Type::Result { ok: Some(_), .. } => Some(named),
+        hir::Type::Error => None,
+        _ => {
+            let diag = SyntaxError {
+                location: Location::new(ctx.path(), ty.range()),
+                rule: Some("constructor result".into()),
+            };
+            Diagnostics::push(ctx.db, diag.into());
+            None
+        }
+    }
 }
 
 #[salsa::tracked]
@@ -956,6 +992,64 @@ mod tests {
         world_with_external_import: "world with-import {
             import wasi:filesystem/filesystem;
         }"
+    }
+
+    #[test]
+    fn constructor_preserves_named_result_reference() {
+        for decl in [
+            "type opened = result<r, string>;",
+            "type opened = other; type other = result<r>;",
+        ] {
+            let db = Compiler::default();
+            let path = FilePath::new(&db, "constructor.wit".into());
+            let src = format!(
+                "package example:demo; interface i {{ resource r {{ constructor() -> opened; }} {decl} }}"
+            );
+            let file = SourceFile::new(&db, path, src.into());
+            let ws = Workspace::new(&db, OrdMap::unit(path, file));
+            let pkg = crate::queries::workspace_packages(&db, ws)[0];
+            let lowered = lower_package(&db, ws, pkg);
+            let diagnostics = crate::diagnostics::check_all(&db, ws);
+            assert!(diagnostics.is_empty(), "{diagnostics:?}");
+            let items = &lowered.interfaces.values().next().unwrap().items;
+            let hir::InterfaceItem::Type(hir::TypeDefinition::Resource(resource)) = &items[0]
+            else {
+                panic!("expected resource");
+            };
+            let hir::InterfaceItem::Type(hir::TypeDefinition::TypeAlias(alias)) = &items[1] else {
+                panic!("expected result alias");
+            };
+            let constructor = resource.constructor.as_ref().unwrap();
+            assert!(matches!(constructor.result.as_deref(),
+                Some(hir::Type::UserDefinedType(reference))
+                    if reference.kind == hir::ItemReferenceKind::TypeAlias(alias.index)
+            ));
+        }
+    }
+
+    #[test]
+    fn constructor_rejects_names_that_do_not_resolve_to_results() {
+        for decl in [
+            "type opened = string;",
+            "type opened = result<_, string>;",
+            "type opened = opened;",
+            "record opened { value: string }",
+        ] {
+            let db = Compiler::default();
+            let path = FilePath::new(&db, "constructor.wit".into());
+            let src = format!("interface i {{ resource r {{ constructor() -> opened; }} {decl} }}");
+            let file = SourceFile::new(&db, path, src.into());
+            let ws = Workspace::new(&db, OrdMap::unit(path, file));
+            assert!(crate::queries::parse::accumulated::<Diagnostics>(&db, file).is_empty());
+            let diagnostics = crate::diagnostics::check_all(&db, ws);
+            assert!(
+                matches!(
+                    diagnostics.as_slice(),
+                    [crate::diagnostics::Diagnostic::SyntaxError(_)]
+                ),
+                "{decl}: {diagnostics:?}"
+            );
+        }
     }
 
     #[test]

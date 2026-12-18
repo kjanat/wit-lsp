@@ -66,6 +66,14 @@ pub fn type_definition(
     ws: Workspace,
     reference: hir::ItemReference,
 ) -> Option<Location> {
+    type_metadata(db, ws, reference).map(|meta| meta.definition(db))
+}
+
+pub(super) fn type_metadata(
+    db: &dyn Db,
+    ws: Workspace,
+    reference: hir::ItemReference,
+) -> Option<TypeDefinitionMetadata> {
     let file = ws.file(db, reference.file);
     let scope = file_scopes(db, file)
         .into_iter()
@@ -74,7 +82,6 @@ pub fn type_definition(
         .definitions(db)
         .into_iter()
         .find(|meta| type_reference(db, reference.scope, *meta) == reference)
-        .map(|meta| meta.definition(db))
 }
 
 fn type_reference(

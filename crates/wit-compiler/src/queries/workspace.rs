@@ -252,7 +252,7 @@ mod tests {
             "named/package.wit" => "package some-namespace:package;",
             "named/with/version.wit" => "package another-namespace:package@1.2.3;",
             "merge/empty.wit" => "",
-            "merge/package-decl.wit" => "package merge:some-package",
+            "merge/package-decl.wit" => "package merge:some-package;",
         });
 
         let packages = workspace_packages(&db, ws);
@@ -269,8 +269,8 @@ mod tests {
         let db = Compiler::default();
 
         let ws = workspace!(db, {
-            "first.wit" => "package conflict:first",
-            "second.wit" => "package conflict:second",
+            "first.wit" => "package conflict:first;",
+            "second.wit" => "package conflict:second;",
         });
 
         let diags = workspace_packages::accumulated::<Diagnostics>(&db, ws);

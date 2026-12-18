@@ -29,7 +29,7 @@ pub fn parse(db: &dyn Db, file: SourceFile) -> Ast {
 }
 
 // The upstream grammar reuses the function result list for constructors.
-// Only a single result with a success payload is legal here.
+// A name may refer to a result declared later. Lowering checks its target.
 fn check_constructor_results(db: &dyn Db, tree: &Tree, file: SourceFile) {
     for method in tree
         .iter()
@@ -39,16 +39,13 @@ fn check_constructor_results(db: &dyn Db, tree: &Tree, file: SourceFile) {
         let Some(list) = method.iter_result_lists().next() else {
             continue;
         };
-        let result = list.iter_tys().next().and_then(|ty| ty.result_opt());
-        if list.syntax().has_error() {
-            // ERROR nodes are already reported by emit_syntax_errors. A
-            // missing token alone can also make a result list incomplete.
-            if crate::traverse::cursor(list.syntax().walk(), crate::traverse::Order::Pre)
-                .any(|n| n.is_error())
-            {
-                continue;
-            }
-        } else if result.is_some_and(|r| r.payloads().0.is_some()) {
+        if has_syntax_error(list.syntax()) {
+            // The general syntax diagnostic already covers this list.
+            continue;
+        }
+        if list.iter_tys().next().is_some_and(|ty| {
+            ty.id_opt().is_some() || ty.result_opt().is_some_and(|r| r.payloads().0.is_some())
+        }) {
             continue;
         }
         let diag = SyntaxError {
@@ -59,8 +56,43 @@ fn check_constructor_results(db: &dyn Db, tree: &Tree, file: SourceFile) {
     }
 }
 
+pub(super) fn has_syntax_error(node: tree_sitter::Node<'_>) -> bool {
+    node.has_error()
+        && crate::traverse::cursor(node.walk(), crate::traverse::Order::Pre).any(is_syntax_error)
+}
+
+fn is_syntax_error(node: tree_sitter::Node<'_>) -> bool {
+    if !node.is_missing() {
+        return node.is_error();
+    }
+    // Upstream expects at least one entry in these lists. Preserve the
+    // empty forms supported by the compiler, including tuple<>.
+    let Some(parent) = node.parent() else {
+        return true;
+    };
+    let body = match (node.kind(), parent.kind()) {
+        ("id", "ty")
+            if parent
+                .parent()
+                .is_some_and(|p| p.kind() == "tuple_list" && p.byte_range().is_empty()) =>
+        {
+            return false;
+        }
+        ("id", "variant_case") => parent.parent(),
+        ("enum_case" | "flags_field", "body") => Some(parent),
+        _ => return true,
+    };
+    body.is_none_or(|body| {
+        body.children(&mut body.walk()).any(|child| {
+            !child.is_extra()
+                && !child.byte_range().is_empty()
+                && !matches!(child.kind(), "{" | "}")
+        })
+    })
+}
+
 fn emit_syntax_errors(db: &dyn Db, tree: &Tree, file: SourceFile) {
-    for error_node in tree.iter().filter(|node| node.is_error()) {
+    for error_node in tree.iter().filter(|node| is_syntax_error(*node)) {
         // The upstream include-with production ends at the closing brace,
         // leaving its optional trailing semicolon as a separate error.
         if error_node.child_count() == 1
@@ -75,7 +107,9 @@ fn emit_syntax_errors(db: &dyn Db, tree: &Tree, file: SourceFile) {
         }
         if let Some(parent) = error_node.parent() {
             let location = Location::new(file.path(db), error_node.range());
-            let rule = if parent.is_error() {
+            let rule = if error_node.is_missing() {
+                Some(error_node.kind().to_string())
+            } else if parent.is_error() {
                 None
             } else {
                 Some(parent.kind().to_string())
@@ -116,9 +150,48 @@ mod tests {
     use crate::{Compiler, diagnostics::Diagnostic, queries::FilePath};
 
     #[test]
+    fn missing_result_delimiter_reports_one_error_at_the_insertion_point() {
+        for src in [
+            "interface i { resource r { constructor() -> result<r, string; } }",
+            "interface i { f: func() -> result<string, string; }",
+        ] {
+            let db = Compiler::default();
+            let path = FilePath::new(&db, "missing.wit".into());
+            let file = SourceFile::new(&db, path, src.into());
+            let diagnostics = parse::accumulated::<Diagnostics>(&db, file);
+            let [Diagnostic::SyntaxError(error)] = diagnostics.as_slice() else {
+                panic!("{src}: {diagnostics:?}");
+            };
+            let offset = src.find(';').unwrap();
+            assert_eq!(error.location.range.start_byte, offset);
+            assert_eq!(error.location.range.end_byte, offset);
+            assert_eq!(error.rule.as_deref(), Some(">"));
+
+            let fixed = SourceFile::new(&db, path, src.replace(';', ">;").into());
+            assert!(parse::accumulated::<Diagnostics>(&db, fixed).is_empty());
+        }
+    }
+
+    #[test]
+    fn missing_package_semicolon_is_reported() {
+        let db = Compiler::default();
+        let file = SourceFile::new(
+            &db,
+            FilePath::new(&db, "package.wit".into()),
+            "package example:demo".into(),
+        );
+        let diagnostics = parse::accumulated::<Diagnostics>(&db, file);
+        let [Diagnostic::SyntaxError(error)] = diagnostics.as_slice() else {
+            panic!("{diagnostics:?}");
+        };
+        assert_eq!(error.rule.as_deref(), Some(";"));
+    }
+
+    #[test]
     fn invalid_constructor_results_report_one_syntax_error() {
         for ty in [
             "string",
+            "tuple<>",
             "result",
             "result<_, string>",
             "result<r, >",
