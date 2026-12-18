@@ -45,7 +45,7 @@ tracing            = { version = "0.1.44", features = ["async-await"] }
 tracing-error      = "0.2.1"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tree-sitter        = "0.27.1"
-tree-sitter-wit    = { path = "vendor/tree-sitter-wit" }
+tree-sitter-wit    = { git = "https://github.com/bytecodealliance/tree-sitter-wit", rev = "f777cdbe11281ccc68ffa30bd7ea34cdf4ddbec6" }
 uuid               = { version = "1.28.0", features = ["v4"] }
 walkdir            = "2.5.0"
 xshell             = "0.2.7"

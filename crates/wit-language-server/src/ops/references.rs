@@ -57,11 +57,11 @@ pub(super) fn identifiers(db: &dyn Db, file: SourceFile) -> Vec<ast::Id<'_>> {
     let mut ids = Vec::new();
     let mut pending = vec![ast.root_node(db)];
     while let Some(node) = pending.pop() {
-        if let Some(id) = ast::Id::cast(node) {
+        if let Some(id) = ast::Id::from_name(node) {
             if node.is_missing() || node.start_byte() == node.end_byte() {
                 continue;
             }
-            if let Some(path) = node.parent().and_then(ast::FullyQualifiedUsePath::cast)
+            if let Some(path) = node.parent().and_then(ast::UsePath::cast)
                 && path.iter_ids().last() != Some(id)
             {
                 continue;
@@ -80,8 +80,8 @@ pub(super) fn is_alias(id: ast::Id<'_>) -> bool {
         return false;
     };
     if let Some(item) = ast::ToplevelUseItem::cast(parent) {
-        return item.iter_alias().any(|alias| alias == id);
+        return item.alias_opt() == Some(id);
     }
-    matches!(parent.kind(), "use_names_item" | "include_names_item")
+    matches!(parent.kind(), "alias_item" | "include_names_item")
         && parent.child_by_field_name("alias") == Some(id.syntax())
 }

@@ -60,7 +60,11 @@ pub fn semantic_tokens(
     for id in ids {
         let declaration = declaration_for_identifier(db, file, id);
         let kind = if declaration.is_some() {
-            id.syntax().parent().and_then(token_kind)
+            if matches!(id.syntax().kind(), "enum_case" | "flags_field") {
+                token_kind(id.syntax())
+            } else {
+                id.syntax().parent().and_then(token_kind)
+            }
         } else {
             symbol_definition(db, ws, file, id).and_then(|location| {
                 let target = ws.lookup_by_path(db, location.filename.raw_path(db))?;

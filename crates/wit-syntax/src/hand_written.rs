@@ -1,6 +1,117 @@
 use std::borrow::Cow;
 
-use crate::{Comment, HasSource};
+use crate::{
+    AstNode, DeclHead, EnumCase, FlagsField, GateItem, HasIdent, HasSource, Id, PackageDecl,
+    PackageItems, ResourceMethod, Result_, SourceFile, Text, Ty, UseNamesItem,
+};
+use tree_sitter::Node;
+
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Comment<'tree>(Node<'tree>);
+
+impl<'tree> AstNode<'tree> for Comment<'tree> {
+    const NAME: &'static str = "comment";
+
+    fn cast(node: Node<'tree>) -> Option<Self> {
+        matches!(node.kind(), "line_comment" | "block_comment").then_some(Self(node))
+    }
+
+    fn syntax(&self) -> Node<'tree> {
+        self.0
+    }
+}
+
+/// Documentation comments are extras preceding the item in the upstream CST.
+pub fn doc_comments(mut node: Node<'_>) -> impl Iterator<Item = Node<'_>> {
+    if node.kind() == "func_item"
+        && let Some(parent) = node.parent().filter(|n| n.kind() == "resource_method")
+    {
+        node = parent;
+    }
+    std::iter::successors(node.prev_sibling(), |n| n.prev_sibling())
+        .filter(|n| GateItem::cast(*n).is_none() && n.kind() != "external_id")
+        .take_while(|n| n.child_by_field_name("doc").is_some())
+}
+
+pub fn documentation(node: Node<'_>, src: &str) -> Option<Text> {
+    let mut lines: Vec<_> = doc_comments(node)
+        .filter_map(|n| n.child_by_field_name("doc"))
+        .map(|doc| {
+            let text = &src[doc.byte_range()];
+            text.strip_prefix(' ').unwrap_or(text).trim_end()
+        })
+        .collect();
+    lines.reverse();
+    (!lines.is_empty()).then(|| lines.join("\n").into())
+}
+
+impl<'tree> SourceFile<'tree> {
+    pub fn decl_opt(self) -> Option<PackageDecl<'tree>> {
+        self.iter_statements().find_map(|s| s.package_decl())
+    }
+    pub fn iter_package_items(self) -> impl Iterator<Item = PackageItems<'tree>> {
+        self.iter_statements().filter_map(|s| s.package_items())
+    }
+}
+
+impl DeclHead<'_> {
+    pub fn name_range(self) -> Option<tree_sitter::Range> {
+        let mut range = self.range();
+        let start = self.iter_ids().next()?.range();
+        range.start_byte = start.start_byte;
+        range.start_point = start.start_point;
+        Some(range)
+    }
+}
+
+impl<'tree> Id<'tree> {
+    /// Upstream aliases the identifier itself for enum and flag members.
+    pub fn from_name(node: Node<'tree>) -> Option<Self> {
+        matches!(node.kind(), "id" | "enum_case" | "flags_field").then_some(Self(node))
+    }
+}
+
+impl<'tree> Result_<'tree> {
+    /// Upstream leaves the payloads unnamed. For `result<_, E>` the
+    /// first (and only) type node is the error payload.
+    pub fn payloads(self) -> (Option<Ty<'tree>>, Option<Ty<'tree>>) {
+        let mut types = self.iter_tys();
+        let omitted_ok = crate::children(self.syntax()).any(|n| n.kind() == "_");
+        let ok = if omitted_ok { None } else { types.next() };
+        (ok, types.next())
+    }
+}
+
+impl ResourceMethod<'_> {
+    pub fn is_constructor(self) -> bool {
+        self.iter_param_lists().next().is_some()
+    }
+}
+
+impl HasIdent for FlagsField<'_> {
+    fn identifier(self, src: &str) -> Option<&str> {
+        (!self.syntax().is_missing()).then(|| crate::ident(self.utf8_text(src)))
+    }
+}
+impl HasIdent for EnumCase<'_> {
+    fn identifier(self, src: &str) -> Option<&str> {
+        (!self.syntax().is_missing()).then(|| crate::ident(self.utf8_text(src)))
+    }
+}
+impl HasIdent for ResourceMethod<'_> {
+    fn identifier(self, src: &str) -> Option<&str> {
+        Some(crate::ident(self.name_opt()?.utf8_text(src)))
+    }
+}
+
+impl<'tree> UseNamesItem<'tree> {
+    pub fn name(self) -> Option<Id<'tree>> {
+        self.id().or_else(|| self.alias_item()?.path())
+    }
+    pub fn alias_opt(self) -> Option<Id<'tree>> {
+        self.alias_item()?.alias()
+    }
+}
 
 impl Comment<'_> {
     /// The actual comment text.
@@ -59,7 +170,7 @@ mod tests {
 
     fn comment_value(src: &str) -> Cow<'_, str> {
         let mut p = tree_sitter::Parser::new();
-        let lang = tree_sitter_wit::language();
+        let lang = tree_sitter_wit::LANGUAGE.into();
         p.set_language(&lang).unwrap();
         let tree = p.parse(src, None).unwrap();
 

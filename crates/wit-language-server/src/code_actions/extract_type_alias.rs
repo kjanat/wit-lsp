@@ -23,12 +23,17 @@ pub(crate) fn extract_type_alias_action(ctx: &CodeActionContext<'_>) -> Option<A
         return None;
     }
 
-    let parent_item = if let Some(item) = ctx.next_ancestor::<ast::InterfaceItems<'_>>() {
-        item.syntax()
-    } else {
-        let item = ctx.next_ancestor::<ast::WorldItems<'_>>()?;
-        item.syntax()
-    };
+    let parent_item = std::iter::successors(ty.syntax().parent(), |n| n.parent()).find(|node| {
+        node.parent().is_some_and(|body| {
+            body.kind() == "body"
+                && body.parent().is_some_and(|parent| {
+                    matches!(
+                        parent.kind(),
+                        "interface_item" | "world_item" | "extern_type"
+                    )
+                })
+        })
+    })?;
 
     let Range { start_byte, .. } = parent_item.range();
     let derived_name: String = type_alias_name(ty, ctx.src());

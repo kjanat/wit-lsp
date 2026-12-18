@@ -51,17 +51,17 @@ fn resolve_path<'db>(
         if !visited.insert(path.range().start_byte) {
             return None;
         }
-        if let Some(id) = path.id() {
+        if path.iter_ids().nth(1).is_none() {
+            let id = path.iter_ids().next()?;
             let name = Ident::from_ast(db, id, src);
             let alias = ast
                 .source_file(db)
-                .iter_top_level_items()
+                .iter_package_items()
                 .filter_map(|item| item.toplevel_use_item())
                 .find_map(|item| {
-                    let target = item.path()?;
-                    let local = item.iter_alias().next().or_else(|| path_name(target))?;
-                    (Ident::from_ast(db, local, src) == name)
-                        .then_some((target, item.iter_alias().next()))
+                    let target = item.use_path()?;
+                    let local = item.alias_opt().or_else(|| target.iter_ids().last())?;
+                    (Ident::from_ast(db, local, src) == name).then_some((target, item.alias_opt()))
                 });
             if let Some((target, alias)) = alias {
                 if binding.is_none() {
@@ -77,13 +77,12 @@ fn resolve_path<'db>(
                 .map(|target| (target, binding.unwrap_or_else(|| target.definition(db))));
         }
 
-        let qualified = path.fully_qualified_use_path()?;
-        let mut ids = qualified.iter_ids();
+        let mut ids = path.iter_ids();
         let namespace = Ident::from_ast(db, ids.next()?, src);
         let package = Ident::from_ast(db, ids.next()?, src);
         let item = Ident::from_ast(db, ids.next()?, src);
         let mut package_id = format!("{}:{}", namespace.raw(db), package.raw(db));
-        if let Some(version) = qualified.iter_valid_semvers().next() {
+        if let Some(version) = path.iter_versions().next() {
             package_id.push('@');
             package_id.push_str(version.utf8_text(src));
         }
@@ -97,9 +96,4 @@ fn resolve_path<'db>(
             .copied()
             .map(|target| (target, binding.unwrap_or_else(|| target.definition(db))));
     }
-}
-
-fn path_name(path: ast::UsePath<'_>) -> Option<ast::Id<'_>> {
-    path.id()
-        .or_else(|| path.fully_qualified_use_path()?.iter_ids().last())
 }

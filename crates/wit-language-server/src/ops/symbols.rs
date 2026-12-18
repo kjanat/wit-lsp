@@ -4,6 +4,7 @@ use tower_lsp::lsp_types::{
 use tree_sitter::Node;
 use wit_compiler::{
     Db,
+    ast::{AstNode, DeclHead},
     queries::{self, SourceFile, Workspace},
 };
 
@@ -91,7 +92,10 @@ fn collect(
         if name.is_missing() || name.start_byte() == name.end_byte() {
             return children;
         }
-        let name_text = &src[name.byte_range()];
+        let name_range = DeclHead::cast(name)
+            .and_then(DeclHead::name_range)
+            .unwrap_or_else(|| name.range());
+        let name_text = &src[name_range.start_byte..name_range.end_byte];
         let detail = node
             .child_by_field_name("type")
             .or_else(|| {
@@ -105,6 +109,11 @@ fn collect(
                     .collect::<Vec<_>>()
                     .join(" ")
             });
+        let mut range = node.range();
+        if let Some(first) = wit_compiler::ast::doc_comments(node).last() {
+            range.start_byte = first.start_byte();
+            range.start_point = first.start_position();
+        }
         #[allow(deprecated)] // lsp-types requires the legacy field in struct literals.
         let symbol = DocumentSymbol {
             name: name_text.strip_prefix('%').unwrap_or(name_text).to_owned(),
@@ -116,8 +125,8 @@ fn collect(
             },
             tags: None,
             deprecated: None,
-            range: positions.to_lsp(node.range()),
-            selection_range: positions.to_lsp(name.range()),
+            range: positions.to_lsp(range),
+            selection_range: positions.to_lsp(name_range),
             children: (!children.is_empty()).then_some(children),
         };
         vec![symbol]
@@ -133,7 +142,8 @@ pub(super) fn symbol_name(node: Node<'_>) -> Option<(Node<'_>, SymbolKind)> {
         "record_item" => ("name", SymbolKind::STRUCT),
         "resource_item" => ("name", SymbolKind::CLASS),
         "enum_items" | "flags_items" | "variant_items" => ("name", SymbolKind::ENUM),
-        "enum_case" | "flags_case" | "variant_case" => ("name", SymbolKind::ENUM_MEMBER),
+        "enum_case" | "flags_field" => return Some((node, SymbolKind::ENUM_MEMBER)),
+        "variant_case" => ("name", SymbolKind::ENUM_MEMBER),
         "record_field" => ("name", SymbolKind::FIELD),
         "type_item" => ("alias", SymbolKind::TYPE_PARAMETER),
         "func_item" => (
@@ -147,8 +157,10 @@ pub(super) fn symbol_name(node: Node<'_>) -> Option<(Node<'_>, SymbolKind)> {
                 SymbolKind::FUNCTION
             },
         ),
-        "static_resource_method" => ("name", SymbolKind::METHOD),
-        "resource_constructor" => {
+        "resource_method" if node.child_by_field_name("name").is_some() => {
+            ("name", SymbolKind::METHOD)
+        }
+        "resource_method" => {
             let mut cursor = node.walk();
             return node
                 .children(&mut cursor)
@@ -156,12 +168,12 @@ pub(super) fn symbol_name(node: Node<'_>) -> Option<(Node<'_>, SymbolKind)> {
                 .map(|name| (name, SymbolKind::CONSTRUCTOR));
         }
         "package_decl" => {
-            return child(node, "package_name").map(|name| (name, SymbolKind::PACKAGE));
+            return child(node, "decl_head").map(|name| (name, SymbolKind::PACKAGE));
         }
         "use_names_item" => {
-            return node
-                .child_by_field_name("alias")
-                .or_else(|| node.child_by_field_name("name"))
+            return child(node, "alias_item")
+                .and_then(|alias| alias.child_by_field_name("alias"))
+                .or_else(|| child(node, "id"))
                 .map(|name| (name, SymbolKind::TYPE_PARAMETER));
         }
         "toplevel_use_item" => {
@@ -170,7 +182,7 @@ pub(super) fn symbol_name(node: Node<'_>) -> Option<(Node<'_>, SymbolKind)> {
                 .children_by_field_name("alias", &mut cursor)
                 .find(|child| child.kind() == "id");
             return alias
-                .or_else(|| node.child_by_field_name("path"))
+                .or_else(|| child(node, "use_path"))
                 .map(|name| (name, SymbolKind::NAMESPACE));
         }
         "import_item" | "export_item" => {

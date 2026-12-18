@@ -223,21 +223,21 @@ fn lower_func_ty(
     ctx: Context<'_>,
     ty: ast::FuncType<'_>,
 ) -> Option<(Vector<hir::Parameter>, Option<hir::ReturnValue>)> {
-    let params = ty.param_list()?;
+    let params = ty.iter_param_lists().next()?;
     let params = lower_params(ctx, params)?;
 
     let return_value = ty
-        .result_list_opt()
+        .iter_result_lists()
+        .next()
         .and_then(|ret| lower_return_value(ctx, ret));
 
     Some((params, return_value))
 }
 
 fn lower_return_value(ctx: Context<'_>, node: ast::ResultList<'_>) -> Option<hir::ReturnValue> {
-    let ty = if let Some(result_list) = node.named_type_list_opt() {
-        lower_named_result_list(ctx, result_list)
-            .unwrap_or(hir::ReturnValue::Single(hir::Type::Error))
-    } else if let Some(ty) = node.ty_opt() {
+    let ty = if node.iter_named_types().next().is_some() {
+        lower_named_result_list(ctx, node).unwrap_or(hir::ReturnValue::Single(hir::Type::Error))
+    } else if let Some(ty) = node.iter_tys().next() {
         let ty = lower_type(ctx, ty).unwrap_or(hir::Type::Error);
         hir::ReturnValue::Single(ty)
     } else {
@@ -253,11 +253,7 @@ fn lower_return_value(ctx: Context<'_>, node: ast::ResultList<'_>) -> Option<hir
 fn lower_params(ctx: Context<'_>, node: ast::ParamList<'_>) -> Option<Vector<hir::Parameter>> {
     let mut params: Vector<(Location, hir::Parameter)> = Vector::new();
 
-    for param in node
-        .named_type_list_opt()
-        .into_iter()
-        .flat_map(|n| n.iter_named_types())
-    {
+    for param in node.iter_named_types() {
         let location = Location::new(ctx.path(), param.range());
 
         let Some(param) = lower_param(ctx, param) else {
@@ -281,7 +277,7 @@ fn lower_params(ctx: Context<'_>, node: ast::ParamList<'_>) -> Option<Vector<hir
 
 fn lower_named_result_list(
     ctx: Context<'_>,
-    result_list: ast::NamedTypeList<'_>,
+    result_list: ast::ResultList<'_>,
 ) -> Option<hir::ReturnValue> {
     let mut names: OrdMap<Ident, (Location, hir::Type)> = OrdMap::new();
 
@@ -451,15 +447,20 @@ pub(crate) fn lower_constructor(
     let ctx = Context::new(db, ws, ptr);
     let node = ctx.get(ptr);
 
-    let params = node.param_list()?;
+    let params = node.iter_param_lists().next()?;
     let params = lower_params(ctx, params)?;
 
     Some(hir::Constructor {
         docs: node.docs(ctx.src),
         params,
-        result: node
-            .result_opt()
-            .map(|result| Box::new(resolve_result(ctx, result).unwrap_or(hir::Type::Error))),
+        result: node.iter_result_lists().next().map(|list| {
+            let result = list.iter_tys().next().and_then(|ty| ty.result_opt());
+            Box::new(
+                result
+                    .and_then(|r| resolve_result(ctx, r))
+                    .unwrap_or(hir::Type::Error),
+            )
+        }),
     })
 }
 
@@ -474,14 +475,7 @@ pub(crate) fn lower_method(
     let ctx = Context::new(db, ws, ptr);
     let node = ctx.get(ptr);
 
-    let func_ty = node.func_type()?;
-
-    let params = func_ty.param_list()?;
-    let params = lower_params(ctx, params)?;
-
-    let return_value = func_ty
-        .result_list_opt()
-        .and_then(|return_value| lower_return_value(ctx, return_value));
+    let (params, return_value) = lower_func_ty(ctx, node.func_type()?)?;
 
     let item = hir::FuncItem {
         name: meta.name(db),
@@ -505,14 +499,7 @@ pub(crate) fn lower_static_method(
     let ctx = Context::new(db, ws, ptr);
     let node = ctx.get(ptr);
 
-    let func_ty = node.func_type()?;
-
-    let params = func_ty.param_list()?;
-    let params = lower_params(ctx, params)?;
-
-    let return_value = func_ty
-        .result_list_opt()
-        .and_then(|return_value| lower_return_value(ctx, return_value));
+    let (params, return_value) = lower_func_ty(ctx, node.iter_func_types().next()?)?;
 
     let item = hir::FuncItem {
         name: meta.name(db),
@@ -644,32 +631,31 @@ pub(crate) enum TopLevelItem {
 /// Resolve a [`ast::Ty`] into a [`hir::Type`]. If resolution fails for whatever
 /// reason, [`None`] is returned.
 fn lower_type(ctx: Context<'_>, node: ast::Ty<'_>) -> Option<hir::Type> {
-    if let Some(node) = node.builtin() {
-        let builtin = resolve_builtin(ctx, node)?;
+    if let Some(builtin) = resolve_builtin(node.utf8_text(ctx.src)) {
         return Some(hir::Type::Builtin(builtin));
     }
 
-    if let Some(list) = node.list() {
+    if let Some(list) = node.list_opt() {
         return resolve_list(ctx, list);
     }
 
-    if let Some(result) = node.result() {
+    if let Some(result) = node.result_opt() {
         return resolve_result(ctx, result);
     }
 
-    if let Some(option) = node.option() {
+    if let Some(option) = node.option_opt() {
         return resolve_option(ctx, option);
     }
 
-    if let Some(handle) = node.handle() {
+    if let Some(handle) = node.handle_opt() {
         return resolve_handle(ctx, handle);
     }
 
-    if let Some(tuple) = node.tuple() {
+    if let Some(tuple) = node.tuple_opt() {
         return resolve_tuple(ctx, tuple);
     }
 
-    if let Some(ty) = node.id() {
+    if let Some(ty) = node.id_opt() {
         return resolve_user_defined_type(ctx, ty);
     }
 
@@ -677,13 +663,8 @@ fn lower_type(ctx: Context<'_>, node: ast::Ty<'_>) -> Option<hir::Type> {
 }
 
 fn resolve_handle(ctx: Context<'_>, handle: ast::Handle<'_>) -> Option<hir::Type> {
-    let (ty, borrowed) = if let Some(node) = handle.borrowed_handle() {
-        (node.id()?, true)
-    } else {
-        let node = handle.owned_handle()?;
-        (node.id()?, false)
-    };
-
+    let ty = handle.id()?;
+    let borrowed = handle.utf8_text(ctx.src).starts_with("borrow");
     let ty = resolve_user_defined_type(ctx, ty)?;
 
     Some(hir::Type::Handle {
@@ -695,13 +676,10 @@ fn resolve_handle(ctx: Context<'_>, handle: ast::Handle<'_>) -> Option<hir::Type
 fn resolve_tuple(ctx: Context<'_>, tuple: ast::Tuple<'_>) -> Option<hir::Type> {
     let mut elements = Vector::new();
 
-    for ty in tuple
-        .tuple_list_opt()
-        .into_iter()
-        .flat_map(|t| t.iter_tys())
-    {
-        let ty = lower_type(ctx, ty)?;
-        elements.push_back(ty);
+    for ty in tuple.tuple_list().into_iter().flat_map(|t| t.iter_tys()) {
+        if !ty.syntax().byte_range().is_empty() {
+            elements.push_back(lower_type(ctx, ty)?);
+        }
     }
 
     Some(hir::Type::Tuple(elements))
@@ -734,18 +712,14 @@ fn resolve_option(ctx: Context<'_>, option: ast::Option_<'_>) -> Option<hir::Typ
 }
 
 fn resolve_result(ctx: Context<'_>, result: ast::Result_<'_>) -> Option<hir::Type> {
-    let ok = match result.ok_opt() {
-        Some(ty) => {
-            let ty = lower_type(ctx, ty)?;
-            Some(Box::new(ty))
-        }
+    let (ok, err) = result.payloads();
+    let lower = |ty| lower_type(ctx, ty).map(Box::new);
+    let ok = match ok {
+        Some(ty) => Some(lower(ty)?),
         None => None,
     };
-    let err = match result.err_opt() {
-        Some(ty) => {
-            let ty = lower_type(ctx, ty)?;
-            Some(Box::new(ty))
-        }
+    let err = match err {
+        Some(ty) => Some(lower(ty)?),
         None => None,
     };
 
@@ -758,9 +732,7 @@ fn resolve_list(ctx: Context<'_>, list: ast::List<'_>) -> Option<hir::Type> {
     Some(hir::Type::List(Box::new(element)))
 }
 
-fn resolve_builtin(ctx: Context<'_>, builtin: ast::Builtin<'_>) -> Option<hir::Builtin> {
-    let name = builtin.utf8_text(ctx.src);
-
+fn resolve_builtin(name: &str) -> Option<hir::Builtin> {
     match name {
         "u8" => Some(hir::Builtin::U8),
         "u16" => Some(hir::Builtin::U16),
@@ -776,13 +748,7 @@ fn resolve_builtin(ctx: Context<'_>, builtin: ast::Builtin<'_>) -> Option<hir::B
         "bool" => Some(hir::Builtin::Boolean),
         "string" => Some(hir::Builtin::String),
 
-        other => {
-            unreachable!(
-                "Unknown builtin type, \"{other}\" at {:#} ({:?})",
-                builtin.syntax(),
-                builtin.range(),
-            )
-        }
+        _ => None,
     }
 }
 

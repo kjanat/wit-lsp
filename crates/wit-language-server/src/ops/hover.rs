@@ -1,7 +1,7 @@
 use tower_lsp::lsp_types::{Hover, HoverContents, MarkupContent, MarkupKind};
 use wit_compiler::{
     Db,
-    ast::{self, AstNode, HasSource},
+    ast::{self, AstNode},
     queries::{self, SourceFile, Workspace},
 };
 
@@ -23,22 +23,8 @@ pub fn hover(
         .root_node(db)
         .named_descendant_for_byte_range(location.range.start_byte, location.range.end_byte)?;
     let src = target.contents(db);
-    let mut start = node.start_byte();
-    let mut docs = Vec::new();
-    let mut cursor = node.walk();
-    for attribute in node.children_by_field_name("attributes", &mut cursor) {
-        if let Some(doc) = ast::Attribute::cast(attribute).and_then(|attr| attr.doc_comment()) {
-            let text = doc.utf8_text(src).strip_prefix("///")?;
-            docs.push(
-                text.strip_prefix(' ')
-                    .unwrap_or(text)
-                    .trim_end_matches(['\r', '\n']),
-            );
-        }
-        start = attribute.end_byte();
-    }
-    let declaration = declaration_text(node, src, start);
-    let docs = docs.join("\n");
+    let declaration = declaration_text(node, src);
+    let docs = ast::documentation(node, src);
     let mut value = if markdown {
         // A declaration may contain comments with Markdown fences.
         let fence = "`".repeat(
@@ -54,7 +40,7 @@ pub fn hover(
     } else {
         declaration.to_owned()
     };
-    if !docs.is_empty() {
+    if let Some(docs) = docs {
         value.push_str("\n\n");
         value.push_str(&docs);
     }
@@ -71,14 +57,16 @@ pub fn hover(
     })
 }
 
-fn declaration_text(node: tree_sitter::Node<'_>, src: &str, start: usize) -> String {
+fn declaration_text(node: tree_sitter::Node<'_>, src: &str) -> String {
+    let start = node.start_byte();
     let text = &src[start..node.end_byte()];
     let start = start + text.len() - text.trim_start().len();
     let body = match node.kind() {
-        "interface_item" | "world_item" => node.child_by_field_name("body"),
-        "resource_item" => ast::ResourceItem::cast(node)
-            .and_then(|resource| resource.resource_body_opt())
-            .map(|body| body.syntax()),
+        "interface_item" | "world_item" | "resource_item" => {
+            let mut cursor = node.walk();
+            node.named_children(&mut cursor)
+                .find(|n| n.kind() == "body")
+        }
         _ => None,
     };
     // Container hovers describe the container, not every declaration inside it.

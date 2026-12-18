@@ -38,7 +38,7 @@ pub(super) fn identifier_at(
         return None;
     }
     let node = ast.root_node(db).descendant_for_point_range(point, point)?;
-    let id = ancestors(node).find_map(ast::Id::cast)?;
+    let id = ancestors(node).find_map(ast::Id::from_name)?;
     (point >= id.range().start_point && point < id.range().end_point).then_some(id)
 }
 
@@ -84,9 +84,21 @@ fn resolve_identifier(
                 if item.alias_opt() == Some(id) {
                     return Some(Location::new(file.path(db), id.range()));
                 }
-                return queries::resolve_imported_type_binding(db, ws, file, owner.path()?, source);
+                return queries::resolve_imported_type_binding(
+                    db,
+                    ws,
+                    file,
+                    owner.iter_use_paths().next()?,
+                    source,
+                );
             }
-            let reference = queries::resolve_imported_type(db, ws, file, owner.path()?, source)?;
+            let reference = queries::resolve_imported_type(
+                db,
+                ws,
+                file,
+                owner.iter_use_paths().next()?,
+                source,
+            )?;
             return queries::type_definition(db, ws, reference);
         }
         if let Some(path) = ast::UsePath::cast(node) {
@@ -108,10 +120,10 @@ fn resolve_identifier(
             };
         }
         if let Some(item) = ast::ToplevelUseItem::cast(node) {
-            if binding && item.iter_alias().any(|alias| alias == id) {
+            if binding && item.alias_opt() == Some(id) {
                 return Some(Location::new(file.path(db), id.range()));
             }
-            return queries::resolve_use_path(db, ws, file, item.path()?)
+            return queries::resolve_use_path(db, ws, file, item.use_path()?)
                 .map(|item| item.definition(db));
         }
         if let Some(item) = ast::IncludeNamesItem::cast(node) {
@@ -120,11 +132,11 @@ fn resolve_identifier(
             }
             let owner = ancestors(node).find_map(ast::IncludeItem::cast)?;
             let TopLevelItemMetadata::World(world) =
-                queries::resolve_use_path(db, ws, file, owner.use_path()?)?
+                queries::resolve_use_path(db, ws, file, owner.iter_use_paths().next()?)?
             else {
                 return None;
             };
-            let source = Ident::from_ast(db, item.name()?, file.contents(db));
+            let source = Ident::from_ast(db, item.path()?, file.contents(db));
             return world
                 .imports(db)
                 .into_iter()
@@ -156,25 +168,15 @@ pub(super) fn declaration_for_identifier(
     file: SourceFile,
     id: ast::Id<'_>,
 ) -> Option<Location> {
+    if matches!(id.syntax().kind(), "enum_case" | "flags_field") {
+        return Some(Location::new(file.path(db), id.range()));
+    }
     let parent = id.syntax().parent()?;
     let field = match parent.kind() {
         "type_item" => "alias",
-        "interface_item"
-        | "world_item"
-        | "record_item"
-        | "resource_item"
-        | "enum_items"
-        | "flags_items"
-        | "variant_items"
-        | "func_item"
-        | "static_resource_method"
-        | "record_field"
-        | "enum_case"
-        | "flags_case"
-        | "variant_case"
-        | "named_type"
-        | "import_item"
-        | "export_item" => "name",
+        "interface_item" | "world_item" | "record_item" | "resource_item" | "enum_items"
+        | "flags_items" | "variant_items" | "func_item" | "resource_method" | "record_field"
+        | "variant_case" | "named_type" | "import_item" | "export_item" => "name",
         _ => return None,
     };
     (parent.child_by_field_name(field) == Some(id.syntax()))
