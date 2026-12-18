@@ -332,6 +332,24 @@ pub fn tree(
     cursor(tree.walk(), order)
 }
 
+/// Iterate over source tokens in order, excluding comments and missing tokens.
+pub fn tokens(root: tree_sitter::Node<'_>) -> impl Iterator<Item = tree_sitter::Node<'_>> {
+    use crate::ast::{AstNode, Comment};
+
+    // Comments are extra nodes with ordinary children. Skip their entire
+    // spans but keep tokens inside ERROR nodes for syntax recovery.
+    let mut comment_end = 0;
+    cursor(root.walk(), Order::Pre).filter(move |node| {
+        if Comment::cast(*node).is_some() {
+            comment_end = comment_end.max(node.end_byte());
+        }
+        node.start_byte() >= comment_end
+            && node.child_count() == 0
+            && !node.is_missing()
+            && !node.is_extra()
+    })
+}
+
 /// Traverse an n-ary tree using `cursor`, returning the nodes of the tree
 /// through an iterator in an order according to `order`.
 pub fn cursor<C: Cursor>(cursor: C, order: Order) -> impl FusedIterator<Item = C::Node> {

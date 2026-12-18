@@ -103,21 +103,7 @@ impl Tree {
     /// explicit handles spelled `borrow<T>`. Retry these two forms on parse
     /// errors so existing files keep their declarations and reference spans.
     fn recover_legacy_syntax(&self, src: &str, parser: &mut Parser) -> Option<Tree> {
-        // A comment is extra, but its children are ordinary tokens. Skip its
-        // entire span while retaining tokens inside Tree-sitter ERROR nodes.
-        let mut comment_end = 0;
-        let tokens: Vec<_> = self
-            .iter()
-            .filter(|n| {
-                if crate::ast::Comment::cast(*n).is_some() {
-                    comment_end = n.end_byte();
-                }
-                n.start_byte() >= comment_end
-                    && n.child_count() == 0
-                    && !n.is_missing()
-                    && !n.is_extra()
-            })
-            .collect();
+        let tokens: Vec<_> = crate::traverse::tokens(self.root_node()).collect();
         let mut input = String::new();
         let mut edits = Vec::new();
         let mut offset = 0;

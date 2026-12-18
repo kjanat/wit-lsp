@@ -66,13 +66,10 @@ pub(crate) fn extract_type_alias_action(ctx: &CodeActionContext<'_>) -> Option<A
 }
 
 fn type_alias_name(ty: ast::Ty<'_>, src: &str) -> String {
-    let cursor = ty.syntax().walk();
-
     let mut text = String::new();
 
-    let pieces = wit_compiler::traverse::cursor(cursor, wit_compiler::traverse::Order::Post)
-        .filter(|n| !n.is_error() && !n.is_extra())
-        .filter(|n| n.child_count() == 0)
+    let pieces = wit_compiler::traverse::tokens(ty.syntax())
+        .filter(|n| !n.is_error())
         .map(|n| n.utf8_text(src.as_bytes()).unwrap())
         .flat_map(|piece| piece.split(|c: char| !c.is_alphanumeric()))
         .filter(|piece| !piece.is_empty());
@@ -91,6 +88,17 @@ fn type_alias_name(ty: ast::Ty<'_>, src: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alias_names_ignore_comments_inside_types() {
+        for comment in ["/* 123 */", "// 123\n", "/** 123 */", "/// 123\n"] {
+            let src = format!("interface i {{ type a = list<{comment}list<u32>>; }}");
+            let tree = wit_compiler::Tree::parse(&src);
+            assert!(!tree.root_node().has_error(), "{src}");
+            let ty = tree.iter().find_map(ast::Ty::cast).unwrap();
+            assert_eq!(type_alias_name(ty, &src), "list-list-u32", "{comment}");
+        }
+    }
 
     code_action_test! {
         name: preserve_function_docs_and_gate,
