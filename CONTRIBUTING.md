@@ -14,9 +14,15 @@ It also contains a `crates/xtask` crate for running useful internal commands.
 
 ## Development
 
-Use the Rust toolchain pinned in `rust-toolchain.toml`. Build the executable with
-`cargo build-ls`, then configure your editor to run `target/release/wit-lsp`
-with no arguments. Rebuild it and restart the language server after changes.
+Use the Rust toolchain pinned in `rust-toolchain.toml`.
+
+| Command | Release binary |
+| --- | --- |
+| `cargo build-ls` | `target/release/wit-lsp` |
+| `cargo build-cli` | `target/release/wit-cli` |
+
+Configure your editor to run `target/release/wit-lsp` with no arguments.
+Rebuild it and restart the language server after changes.
 
 Before submitting a change, run:
 
