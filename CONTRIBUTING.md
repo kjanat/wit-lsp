@@ -21,8 +21,14 @@ Use the Rust toolchain pinned in `rust-toolchain.toml`.
 | `cargo build-ls` | `target/release/wit-lsp` |
 | `cargo build-cli` | `target/release/wit-cli` |
 
-Configure your editor to run `target/release/wit-lsp` with no arguments.
-Rebuild it and restart the language server after changes.
+Configure your editor to run `target/release/wit-lsp --stdio`. Unset `LISTEN`,
+`CONNECT`, and `STDIO` in the server process so inherited transport settings
+cannot conflict with the editor. Rebuild and restart the server after changes.
+
+If you filter transport logs with `RUST_LOG`, change the target from
+`wit_cli::language_server` to `wit_language_server::transport` for both binaries.
+For example, `RUST_LOG=info,wit_language_server::transport=off` keeps socket
+addresses out of the transport logs.
 
 Before submitting a change, run:
 

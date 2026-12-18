@@ -14,12 +14,12 @@ struct Args {
 
 fn main() -> std::io::Result<()> {
     let args = Args::parse();
-    let filter = if std::env::var_os("RUST_LOG").is_some() {
-        // Keep valid directives even if another directive is malformed.
-        EnvFilter::from_default_env()
-    } else {
-        EnvFilter::new("warn,wit_language_server=info,wit_compiler=info")
-    };
+    // The builder drops malformed directives without inserting an implicit
+    // ERROR directive. An empty filter means no user directives survived.
+    let mut filter = EnvFilter::builder().from_env_lossy();
+    if filter.to_string().is_empty() {
+        filter = EnvFilter::new("warn,wit_language_server=info,wit_compiler=info");
+    }
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)

@@ -37,8 +37,8 @@ An alternative Language Server implementation for [WIT][wit].
 ## Install
 
 This fork renames the upstream `wit` command to `wit-cli` and adds a standalone
-`wit-lsp` executable. To start the server over stdio, set your editor's command
-to `wit-lsp` with no arguments.
+`wit-lsp` executable. Configure your editor to run `wit-lsp --stdio`
+with `LISTEN`, `CONNECT`, and `STDIO` unset.
 
 Prebuilt binaries are planned for [GitHub Releases](https://github.com/kjanat/wit-lsp/releases).
 For now, install either tool from source with Cargo.

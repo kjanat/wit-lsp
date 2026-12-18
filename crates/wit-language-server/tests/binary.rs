@@ -52,18 +52,25 @@ fn version_uses_the_executable_name() {
 }
 
 #[test]
-fn malformed_log_directive_preserves_valid_restrictions() {
-    for (filter, expect_startup) in [
-        ("wit_language_server=info", true),
-        ("off,invalid=notalevel", false),
-    ] {
+fn log_filter_falls_back_only_when_no_directives_are_valid() {
+    let cases: &[(std::ffi::OsString, bool)] = &[
+        ("wit_language_server=info".into(), true),
+        ("off,invalid=notalevel".into(), false),
+        ("error".into(), false),
+        ("invalid=notalevel".into(), true),
+        ("".into(), true),
+        ("wit_language_server::transport=off".into(), false),
+        #[cfg(unix)]
+        (std::os::unix::ffi::OsStringExt::from_vec(vec![0xff]), true),
+    ];
+    for (filter, expect_startup) in cases {
         let output = wit_lsp().env("RUST_LOG", filter).output().unwrap();
         assert!(output.status.success());
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(
             stderr.contains("Starting server"),
-            expect_startup,
-            "{stderr}"
+            *expect_startup,
+            "{filter:?}: {stderr}"
         );
     }
 }
