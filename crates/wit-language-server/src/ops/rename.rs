@@ -57,7 +57,8 @@ pub fn rename(
     file: SourceFile,
     point: tree_sitter::Point,
     new_name: &str,
-    versions: Option<&HashMap<String, i32>>,
+    open: &HashMap<String, crate::server::OpenDocument>,
+    versioned_edits: bool,
 ) -> Result<WorkspaceEdit, Error> {
     let (_, binding) = target(db, ws, file, point)
         .ok_or_else(|| Error::invalid_params("This position does not name a renameable symbol"))?;
@@ -72,6 +73,14 @@ pub fn rename(
             .collect();
         if ranges.is_empty() {
             continue;
+        }
+        if open
+            .get(path.raw_path(db).as_str())
+            .is_some_and(|doc| !doc.synchronized)
+        {
+            return Err(Error::invalid_params(
+                "Save or reopen the out-of-sync document before renaming",
+            ));
         }
         ranges.sort_by_key(|range| range.start_byte);
         edits.insert(path.raw_path(db).to_string(), ranges);
@@ -90,7 +99,7 @@ pub fn rename(
             Ok(TextDocumentEdit {
                 text_document: OptionalVersionedTextDocumentIdentifier {
                     uri,
-                    version: versions.and_then(|versions| versions.get(&path).copied()),
+                    version: open.get(&path).map(|doc| doc.version),
                 },
                 edits: ranges
                     .into_iter()
@@ -104,7 +113,7 @@ pub fn rename(
             })
         })
         .collect::<Result<Vec<_>, Error>>()?;
-    if versions.is_some() {
+    if versioned_edits {
         Ok(WorkspaceEdit {
             document_changes: Some(DocumentChanges::Edits(documents)),
             ..Default::default()

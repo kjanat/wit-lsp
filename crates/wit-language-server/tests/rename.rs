@@ -388,3 +388,50 @@ async fn invalid_name_explains_the_rule_and_success_sends_no_warning() {
         "Successful rename sent a notification"
     );
 }
+
+#[tokio::test]
+async fn rejected_changes_block_rename_until_an_authoritative_save() {
+    let (mut server, mut socket) = wit_language_server::service();
+    request(
+        &mut server,
+        "initialize",
+        json!({"capabilities":{
+            "workspace":{"workspaceEdit":{"documentChanges":true}}
+        }}),
+    )
+    .await;
+    notify(&mut server, "initialized", json!({})).await;
+    let uri = "file:///types.wit";
+    let src = "interface i { type value = u32; }";
+    open(&mut server, uri, src).await;
+    let outside = json!({"line":99, "character":0});
+    for (version, edit) in [
+        (
+            2,
+            json!({"range":{"start":outside, "end":outside}, "text":"!"}),
+        ),
+        (3, json!({"range":range(src, "u32"), "text":"u64"})),
+    ] {
+        notify(
+            &mut server,
+            "textDocument/didChange",
+            json!({
+                "textDocument":{"uri":uri, "version":version}, "contentChanges":[edit]
+            }),
+        )
+        .await;
+    }
+    let params = json!({"textDocument":{"uri":uri}, "position":position(src, src.find("value").unwrap()), "newName":"count"});
+    let message = rejected_rename(&mut server, &mut socket, params.clone()).await;
+    assert!(message.contains("out-of-sync"));
+    notify(
+        &mut server,
+        "textDocument/didSave",
+        json!({
+            "textDocument":{"uri":uri}, "text":src.replace("u32", "u64")
+        }),
+    )
+    .await;
+    let edit = request(&mut server, "textDocument/rename", params).await;
+    assert_eq!(edit["documentChanges"][0]["textDocument"]["version"], 3);
+}

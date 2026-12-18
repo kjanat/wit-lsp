@@ -414,8 +414,8 @@ async fn ranged_changes_use_sequential_utf16_positions_and_commit_atomically() {
     assert_eq!(errors[0]["code"], "E004");
     assert_eq!(errors[0]["range"], range(&broken, "missing"));
 
-    // The second edit splits the emoji. Neither the first edit nor the
-    // version should be committed, so a corrected batch can be retried.
+    // The second edit splits the emoji. The first edit must not be committed,
+    // and later deltas cannot safely be applied to this old buffer.
     let fix = json!({"range": range(&broken, "missing"), "text": "u32"});
     let split = json!({"line": 1, "character": 4});
     notify(
@@ -432,7 +432,49 @@ async fn ranged_changes_use_sequential_utf16_positions_and_commit_atomically() {
         &mut server,
         "textDocument/didChange",
         json!({
-            "textDocument": {"uri": uri, "version": 3}, "contentChanges": [fix]
+            "textDocument": {"uri": uri, "version": 4}, "contentChanges": [fix]
+        }),
+    )
+    .await;
+    assert_eq!(diagnostics(&mut server, uri).await, errors);
+    notify(
+        &mut server,
+        "textDocument/didChange",
+        json!({
+            "textDocument": {"uri": uri, "version": 5},
+            "contentChanges": [{"text": broken}, fix]
+        }),
+    )
+    .await;
+    assert_eq!(diagnostics(&mut server, uri).await, json!([]));
+}
+
+#[tokio::test]
+async fn incremental_edits_on_cr_only_lines() {
+    let (mut server, _socket) = wit_language_server::service();
+    initialize(&mut server).await;
+    let uri = "file:///cr.wit";
+    open(&mut server, uri, "interface i {\rtype t = u32;\r}").await;
+    assert_eq!(diagnostics(&mut server, uri).await, json!([]));
+    let ty = json!({"start":{"line":1, "character":9}, "end":{"line":1,"character":12}});
+    notify(
+        &mut server,
+        "textDocument/didChange",
+        json!({
+            "textDocument": {"uri": uri, "version": 2},
+            "contentChanges": [{"range":ty, "text":"bad"}]
+        }),
+    )
+    .await;
+    let errors = diagnostics(&mut server, uri).await;
+    assert_eq!(errors[0]["code"], "E004");
+    assert_eq!(errors[0]["range"], ty);
+    notify(
+        &mut server,
+        "textDocument/didChange",
+        json!({
+            "textDocument": {"uri": uri, "version": 3},
+            "contentChanges": [{"range":ty, "text":"u32"}]
         }),
     )
     .await;
