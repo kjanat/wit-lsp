@@ -103,31 +103,55 @@ impl Tree {
     /// explicit handles spelled `borrow<T>`. Retry these two forms on parse
     /// errors so existing files keep their declarations and reference spans.
     fn recover_legacy_syntax(&self, src: &str, parser: &mut Parser) -> Option<Tree> {
+        // A comment is extra, but its children are ordinary tokens. Skip its
+        // entire span while retaining tokens inside Tree-sitter ERROR nodes.
+        let mut comment_end = 0;
         let tokens: Vec<_> = self
             .iter()
-            .filter(|n| n.child_count() == 0 && !n.is_missing() && !n.is_extra())
+            .filter(|n| {
+                if crate::ast::Comment::cast(*n).is_some() {
+                    comment_end = n.end_byte();
+                }
+                n.start_byte() >= comment_end
+                    && n.child_count() == 0
+                    && !n.is_missing()
+                    && !n.is_extra()
+            })
             .collect();
         let mut input = String::new();
         let mut edits = Vec::new();
         let mut offset = 0;
-        for [first, second, third, last] in tokens.array_windows() {
-            let (start, end, position, replacement) =
-                match (first.kind(), second.kind(), third.kind(), last.kind()) {
-                    // A zero-width field after remapping is ignored by metadata.
-                    ("record", "id", "{", "}") => (
-                        last.start_byte(),
-                        last.start_byte(),
-                        last.start_position(),
+        for i in 0..tokens.len() {
+            let (start, end, position, replacement) = match &tokens[i..] {
+                // A zero-width field after remapping is ignored by metadata.
+                [record, name, open, close, ..]
+                    if (record.kind(), name.kind(), open.kind(), close.kind())
+                        == ("record", "id", "{", "}") =>
+                {
+                    (
+                        close.start_byte(),
+                        close.start_byte(),
+                        close.start_position(),
                         "x:t",
-                    ),
-                    ("id", "<", "id", ">") if &src[first.byte_range()] == "own" => (
-                        first.start_byte(),
-                        first.end_byte(),
-                        first.start_position(),
+                    )
+                }
+                // During recovery the parser can split a comment inside the
+                // brackets into error tokens. Let the handle grammar validate
+                // the payload and closing bracket on the second pass.
+                [own, open, ..]
+                    if own.kind() == "id"
+                        && &src[own.byte_range()] == "own"
+                        && open.kind() == "<" =>
+                {
+                    (
+                        own.start_byte(),
+                        own.end_byte(),
+                        own.start_position(),
                         "borrow",
-                    ),
-                    _ => continue,
-                };
+                    )
+                }
+                _ => continue,
+            };
             input.push_str(&src[offset..start]);
             input.push_str(replacement);
             offset = end;
@@ -319,6 +343,28 @@ mod tests {
                 "{src}"
             );
         }
+    }
+
+    #[test]
+    fn legacy_recovery_ignores_comments_between_tokens() {
+        for src in [
+            "interface i { record r { /* no fields */ } }",
+            "interface i { record r { // no fields\n } }",
+            "interface i { resource r; type a = own</* resource */r>; }",
+            "interface i { resource r; type a = own /* handle */ <// resource\n r>; }",
+        ] {
+            let tree = Tree::parse(src);
+            assert!(!tree.root_node().has_error(), "{src}: {tree}");
+            assert_eq!(tree.root_node().end_byte(), src.len());
+            assert!(tree.iter().any(|n| crate::ast::Comment::cast(n).is_some()));
+            if src.contains("own") {
+                let handle = tree.iter().find_map(Handle::cast).unwrap();
+                assert_eq!(handle.id().unwrap().utf8_text(src), "r");
+                assert!(handle.utf8_text(src).starts_with("own"));
+            }
+        }
+        let invalid = Tree::parse("interface i { type a = own</* missing resource */>; }");
+        assert!(invalid.root_node().has_error());
     }
 
     #[test]

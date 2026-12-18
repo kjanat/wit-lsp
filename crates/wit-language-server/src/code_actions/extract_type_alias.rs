@@ -1,4 +1,3 @@
-use tree_sitter::Range;
 use wit_compiler::ast::{self, AstNode, HasSource};
 
 use crate::code_actions::{Action, CodeActionContext, TextEdit};
@@ -35,15 +34,31 @@ pub(crate) fn extract_type_alias_action(ctx: &CodeActionContext<'_>) -> Option<A
         })
     })?;
 
-    let Range { start_byte, .. } = parent_item.range();
+    // Documentation and attributes precede the declaration as siblings.
+    // Inserting between them and the item would attach them to the new alias.
+    let first = std::iter::successors(parent_item.prev_sibling(), |n| n.prev_sibling())
+        .take_while(|n| {
+            n.child_by_field_name("doc").is_some()
+                || ast::GateItem::cast(*n).is_some()
+                || n.kind() == "external_id"
+        })
+        .last()
+        .unwrap_or(parent_item);
+    let start_byte = first.start_byte();
     let derived_name: String = type_alias_name(ty, ctx.src());
     let type_definition = ty.utf8_text(ctx.src());
-    let indentation = " ".repeat(parent_item.range().start_point.column);
+    let prefix = &ctx.src()[start_byte - first.start_position().column..start_byte];
+    let indentation = if prefix.trim().is_empty() { prefix } else { "" };
+    let newline = if ctx.src().contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
 
     let mut builder = TextEdit::builder();
     builder.insert(
         start_byte,
-        format!("type {derived_name} = {type_definition};\n{indentation}"),
+        format!("type {derived_name} = {type_definition};{newline}{indentation}"),
     );
     builder.replace(ty.syntax().byte_range(), derived_name);
 
@@ -76,6 +91,32 @@ fn type_alias_name(ty: ast::Ty<'_>, src: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    code_action_test! {
+        name: preserve_function_docs_and_gate,
+        code_action: extract_type_alias_action,
+        before: {
+            "file.wit": r#"
+                interface x {
+                    /// Function documentation
+                    /// with another line.
+                    @since(version = 1.0.0)
+                    f: func(x: list< /* HERE */ list<u32>>);
+                }
+            "#,
+        },
+        after: {
+            "file.wit": r#"
+                interface x {
+                    type list-list-u32 = list< /* HERE */ list<u32>>;
+                    /// Function documentation
+                    /// with another line.
+                    @since(version = 1.0.0)
+                    f: func(x: list-list-u32);
+                }
+            "#,
+        },
+    }
 
     code_action_test! {
         name: function_arg_in_interface,

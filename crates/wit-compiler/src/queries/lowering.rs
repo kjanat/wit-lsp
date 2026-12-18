@@ -671,6 +671,20 @@ fn lower_type(ctx: Context<'_>, node: ast::Ty<'_>) -> Option<hir::Type> {
         return Some(hir::Type::Builtin(builtin));
     }
 
+    if let Some(future) = node.future_opt() {
+        return Some(hir::Type::Future(lower_payload(ctx, future.ty_opt())?));
+    }
+
+    if let Some(stream) = node.stream_opt() {
+        return Some(hir::Type::Stream(lower_payload(ctx, stream.ty_opt())?));
+    }
+
+    if let Some(map) = node.map_opt() {
+        let key = resolve_builtin(map.key()?.utf8_text(ctx.src))?;
+        let value = Box::new(lower_type(ctx, map.value()?)?);
+        return Some(hir::Type::Map { key, value });
+    }
+
     if let Some(list) = node.list_opt() {
         return resolve_list(ctx, list);
     }
@@ -747,19 +761,20 @@ fn resolve_option(ctx: Context<'_>, option: ast::Option_<'_>) -> Option<hir::Typ
     Some(hir::Type::Option(Box::new(element)))
 }
 
+// Distinguish an omitted payload from a present type that failed to resolve.
+fn lower_payload(ctx: Context<'_>, ty: Option<ast::Ty<'_>>) -> Option<Option<Box<hir::Type>>> {
+    match ty {
+        Some(ty) => Some(Some(Box::new(lower_type(ctx, ty)?))),
+        None => Some(None),
+    }
+}
+
 fn resolve_result(ctx: Context<'_>, result: ast::Result_<'_>) -> Option<hir::Type> {
     let (ok, err) = result.payloads();
-    let lower = |ty| lower_type(ctx, ty).map(Box::new);
-    let ok = match ok {
-        Some(ty) => Some(lower(ty)?),
-        None => None,
-    };
-    let err = match err {
-        Some(ty) => Some(lower(ty)?),
-        None => None,
-    };
-
-    Some(hir::Type::Result { ok, err })
+    Some(hir::Type::Result {
+        ok: lower_payload(ctx, ok)?,
+        err: lower_payload(ctx, err)?,
+    })
 }
 
 fn resolve_list(ctx: Context<'_>, list: ast::List<'_>) -> Option<hir::Type> {
@@ -1031,6 +1046,9 @@ mod tests {
     fn constructor_rejects_names_that_do_not_resolve_to_results() {
         for decl in [
             "type opened = string;",
+            "type opened = future<u32>;",
+            "type opened = stream;",
+            "type opened = map<string, u32>;",
             "type opened = result<_, string>;",
             "type opened = opened;",
             "record opened { value: string }",
@@ -1049,6 +1067,58 @@ mod tests {
                 ),
                 "{decl}: {diagnostics:?}"
             );
+        }
+    }
+
+    #[test]
+    fn lower_future_stream_and_map_payloads() {
+        use hir::{Builtin, Type};
+        for (ty, expected) in [
+            ("future", Type::Future(None)),
+            ("stream", Type::Stream(None)),
+            (
+                "future<stream<map<string, u32>>>",
+                Type::Future(Some(Box::new(Type::Stream(Some(Box::new(Type::Map {
+                    key: Builtin::String,
+                    value: Box::new(Type::Builtin(Builtin::U32)),
+                })))))),
+            ),
+        ] {
+            let db = Compiler::default();
+            let path = FilePath::new(&db, "types.wit".into());
+            let src = format!("interface i {{ type t = {ty}; }}");
+            let file = SourceFile::new(&db, path, src.into());
+            let ws = Workspace::new(&db, OrdMap::unit(path, file));
+            let pkg = crate::queries::workspace_packages(&db, ws)[0];
+            let lowered = lower_package(&db, ws, pkg);
+            assert!(crate::diagnostics::check_all(&db, ws).is_empty());
+            let item = &lowered.interfaces.values().next().unwrap().items[0];
+            let hir::InterfaceItem::Type(hir::TypeDefinition::TypeAlias(alias)) = item else {
+                panic!("expected type alias");
+            };
+            assert_eq!(alias.ty, expected, "{ty}");
+        }
+    }
+
+    #[test]
+    fn unknown_names_in_future_stream_and_map_payloads_are_diagnosed() {
+        for ty in [
+            "future<missing>",
+            "stream<missing>",
+            "map<string, missing>",
+            "future<stream<map<u8, missing>>>",
+        ] {
+            let db = Compiler::default();
+            let path = FilePath::new(&db, "types.wit".into());
+            let src = format!("interface i {{ type t = {ty}; }}");
+            let file = SourceFile::new(&db, path, src.into());
+            let ws = Workspace::new(&db, OrdMap::unit(path, file));
+            let diagnostics = crate::diagnostics::check_all(&db, ws);
+            let [crate::diagnostics::Diagnostic::UnknownName(error)] = diagnostics.as_slice()
+            else {
+                panic!("{ty}: {diagnostics:?}");
+            };
+            assert_eq!(error.name, "missing");
         }
     }
 

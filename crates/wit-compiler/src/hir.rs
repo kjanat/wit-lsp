@@ -168,6 +168,12 @@ pub enum Type {
         borrowed: bool,
         ty: Box<Type>,
     },
+    Future(Option<Box<Type>>),
+    Stream(Option<Box<Type>>),
+    Map {
+        key: Builtin,
+        value: Box<Type>,
+    },
     List(Box<Type>),
     Option(Box<Type>),
     Result {
