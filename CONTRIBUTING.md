@@ -6,8 +6,8 @@ This project contains several releasable components,
 
 - `tree-sitter-wit` - the [Tree Sitter][tree-sitter] parser for [the WIT format][wit], [pinned to Bytecode Alliance upstream](https://github.com/bytecodealliance/tree-sitter-wit) in `Cargo.toml`
 - `crates/wit-compiler` - an incremental compiler for the WIT language
-- `crates/wit-language-server` - the actual [Language Server][ls] implementation
-- `crates/wit-cli` - the `wit` command-line tool, including the language server
+- `crates/wit-language-server` - the [Language Server][ls] implementation and standalone `wit-lsp` executable
+- `crates/wit-cli` - the `wit-cli` tool with `parse` and `language-server` subcommands
 - `plugins/vscode` - an extension for VS Code which uses the language server
 
 It also contains a `crates/xtask` crate for running useful internal commands.
@@ -15,8 +15,8 @@ It also contains a `crates/xtask` crate for running useful internal commands.
 ## Development
 
 Use the Rust toolchain pinned in `rust-toolchain.toml`. Build the executable with
-`cargo build-ls`, then configure your editor to run `target/release/wit` with
-`language-server --stdio`. Rebuild it and restart the language server after changes.
+`cargo build-ls`, then configure your editor to run `target/release/wit-lsp`
+with no arguments. Rebuild it and restart the language server after changes.
 
 Before submitting a change, run:
 

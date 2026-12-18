@@ -86,7 +86,7 @@
               "type": "string"
             },
             "default": {},
-            "markdownDescription": "Extra environment variables that will be passed to the wit-language-server executable. Useful for passing e.g. `RUST_LOG` for debugging."
+            "markdownDescription": "Extra environment variables that will be passed to the wit-lsp executable. Useful for passing e.g. `RUST_LOG` for debugging."
           },
           "wit-language-server.server.path": {
             "type": [
@@ -95,7 +95,7 @@
             ],
             "scope": "machine-overridable",
             "default": null,
-            "markdownDescription": "Path to wit-language-server executable (points to bundled binary by default)."
+            "markdownDescription": "Path to the wit-lsp executable (points to bundled binary by default)."
           }
         }
       }

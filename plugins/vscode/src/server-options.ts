@@ -27,14 +27,13 @@ export async function loadServerOptions(
                 exePath = path.resolve(
                     context.extensionPath,
                     "dist",
-                    "wit" + exeSuffix,
+                    "wit-lsp" + exeSuffix,
                 );
             }
 
             return {
                 command: exePath,
                 options: { env },
-                args: ["language-server"],
                 transport: TransportKind.stdio,
             };
 
@@ -60,8 +59,9 @@ export async function loadServerOptions(
                         "--quiet",
                         "--manifest-path",
                         cargoToml,
+                        "--bin",
+                        "wit-lsp",
                         "--",
-                        "language-server",
                     ],
                     transport,
                     options,
@@ -87,7 +87,7 @@ async function lspCargoToml(
                 return path.resolve(
                     dir,
                     "crates",
-                    "wit-cli",
+                    "wit-language-server",
                     "Cargo.toml",
                 );
             } catch {

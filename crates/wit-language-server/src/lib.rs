@@ -9,12 +9,15 @@ mod database;
 mod middleware;
 mod ops;
 mod server;
+mod transport;
 mod utils;
 mod workspace_files;
 
 pub(crate) use crate::database::{Database, Db, Jar};
 
 pub use crate::middleware::{CatchPanicError, LanguageServerService, PanicMessage};
+
+pub use crate::transport::ServerArgs;
 
 /// The changelog for this crate.
 pub(crate) const CHANGELOG: &str = include_str!("../CHANGELOG.md");

@@ -18,7 +18,7 @@ export async function activate(context: ExtensionContext) {
 	if (!serverOptions) {
 		// No binary available
 		await window.showWarningMessage(
-			`No language server binary available. Set "wit-language-server.server.path" to a "wit-language-server" executable.`,
+			`No language server binary available. Set "wit-language-server.server.path" to a "wit-lsp" executable.`,
 		);
 		return;
 	}

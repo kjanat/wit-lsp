@@ -1,6 +1,8 @@
 .vscode/**
 .vscode-test/**
 out/**
+dist/wit
+dist/wit.exe
 node_modules/**
 src/**
 .gitignore
