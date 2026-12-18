@@ -9,6 +9,10 @@ expression: result
             kind: Keyword,
         },
         Completion {
+            text: "async",
+            kind: Keyword,
+        },
+        Completion {
             text: "bool",
             kind: Keyword,
         },
@@ -22,6 +26,10 @@ expression: result
         },
         Completion {
             text: "constructor",
+            kind: Keyword,
+        },
+        Completion {
+            text: "deprecated",
             kind: Keyword,
         },
         Completion {
@@ -41,19 +49,19 @@ expression: result
             kind: Keyword,
         },
         Completion {
+            text: "feature",
+            kind: Keyword,
+        },
+        Completion {
             text: "flags",
             kind: Keyword,
         },
         Completion {
-            text: "float32",
-            kind: Keyword,
-        },
-        Completion {
-            text: "float64",
-            kind: Keyword,
-        },
-        Completion {
             text: "func",
+            kind: Keyword,
+        },
+        Completion {
+            text: "future",
             kind: Keyword,
         },
         Completion {
@@ -73,11 +81,11 @@ expression: result
             kind: Keyword,
         },
         Completion {
-            text: "option",
+            text: "map",
             kind: Keyword,
         },
         Completion {
-            text: "own",
+            text: "option",
             kind: Keyword,
         },
         Completion {
@@ -113,7 +121,15 @@ expression: result
             kind: Keyword,
         },
         Completion {
+            text: "since",
+            kind: Keyword,
+        },
+        Completion {
             text: "static",
+            kind: Keyword,
+        },
+        Completion {
+            text: "stream",
             kind: Keyword,
         },
         Completion {
@@ -145,11 +161,19 @@ expression: result
             kind: Keyword,
         },
         Completion {
+            text: "unstable",
+            kind: Keyword,
+        },
+        Completion {
             text: "use",
             kind: Keyword,
         },
         Completion {
             text: "variant",
+            kind: Keyword,
+        },
+        Completion {
+            text: "version",
             kind: Keyword,
         },
         Completion {
@@ -171,6 +195,10 @@ expression: result
             kind: Keyword,
         },
         Completion {
+            text: "async",
+            kind: Keyword,
+        },
+        Completion {
             text: "bool",
             kind: Keyword,
         },
@@ -184,6 +212,10 @@ expression: result
         },
         Completion {
             text: "constructor",
+            kind: Keyword,
+        },
+        Completion {
+            text: "deprecated",
             kind: Keyword,
         },
         Completion {
@@ -203,19 +235,19 @@ expression: result
             kind: Keyword,
         },
         Completion {
+            text: "feature",
+            kind: Keyword,
+        },
+        Completion {
             text: "flags",
             kind: Keyword,
         },
         Completion {
-            text: "float32",
-            kind: Keyword,
-        },
-        Completion {
-            text: "float64",
-            kind: Keyword,
-        },
-        Completion {
             text: "func",
+            kind: Keyword,
+        },
+        Completion {
+            text: "future",
             kind: Keyword,
         },
         Completion {
@@ -235,11 +267,11 @@ expression: result
             kind: Keyword,
         },
         Completion {
-            text: "option",
+            text: "map",
             kind: Keyword,
         },
         Completion {
-            text: "own",
+            text: "option",
             kind: Keyword,
         },
         Completion {
@@ -275,7 +307,15 @@ expression: result
             kind: Keyword,
         },
         Completion {
+            text: "since",
+            kind: Keyword,
+        },
+        Completion {
             text: "static",
+            kind: Keyword,
+        },
+        Completion {
+            text: "stream",
             kind: Keyword,
         },
         Completion {
@@ -307,11 +347,19 @@ expression: result
             kind: Keyword,
         },
         Completion {
+            text: "unstable",
+            kind: Keyword,
+        },
+        Completion {
             text: "use",
             kind: Keyword,
         },
         Completion {
             text: "variant",
+            kind: Keyword,
+        },
+        Completion {
+            text: "version",
             kind: Keyword,
         },
         Completion {
@@ -333,6 +381,10 @@ expression: result
             kind: Keyword,
         },
         Completion {
+            text: "async",
+            kind: Keyword,
+        },
+        Completion {
             text: "bool",
             kind: Keyword,
         },
@@ -346,6 +398,10 @@ expression: result
         },
         Completion {
             text: "constructor",
+            kind: Keyword,
+        },
+        Completion {
+            text: "deprecated",
             kind: Keyword,
         },
         Completion {
@@ -365,19 +421,19 @@ expression: result
             kind: Keyword,
         },
         Completion {
+            text: "feature",
+            kind: Keyword,
+        },
+        Completion {
             text: "flags",
             kind: Keyword,
         },
         Completion {
-            text: "float32",
-            kind: Keyword,
-        },
-        Completion {
-            text: "float64",
-            kind: Keyword,
-        },
-        Completion {
             text: "func",
+            kind: Keyword,
+        },
+        Completion {
+            text: "future",
             kind: Keyword,
         },
         Completion {
@@ -397,11 +453,11 @@ expression: result
             kind: Keyword,
         },
         Completion {
-            text: "option",
+            text: "map",
             kind: Keyword,
         },
         Completion {
-            text: "own",
+            text: "option",
             kind: Keyword,
         },
         Completion {
@@ -437,7 +493,15 @@ expression: result
             kind: Keyword,
         },
         Completion {
+            text: "since",
+            kind: Keyword,
+        },
+        Completion {
             text: "static",
+            kind: Keyword,
+        },
+        Completion {
+            text: "stream",
             kind: Keyword,
         },
         Completion {
@@ -469,11 +533,19 @@ expression: result
             kind: Keyword,
         },
         Completion {
+            text: "unstable",
+            kind: Keyword,
+        },
+        Completion {
             text: "use",
             kind: Keyword,
         },
         Completion {
             text: "variant",
+            kind: Keyword,
+        },
+        Completion {
+            text: "version",
             kind: Keyword,
         },
         Completion {

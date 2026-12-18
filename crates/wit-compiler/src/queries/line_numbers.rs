@@ -16,13 +16,39 @@ pub fn calculate_line_numbers(db: &dyn Db, file: SourceFile) -> LineNumbers {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct LineNumbers {
     line_starts: Vector<usize>,
+    editor_starts: Option<Vector<usize>>,
     src: Text,
 }
 
 impl LineNumbers {
     pub fn for_text(src: Text) -> Self {
-        let line_starts = codespan_reporting::files::line_starts(&src).collect();
-        LineNumbers { line_starts, src }
+        let mut line_starts = Vector::unit(0);
+        let mut editor_starts = None;
+        for (i, newline) in src.match_indices(['\r', '\n']) {
+            if newline == "\r" {
+                if src.as_bytes().get(i + 1) == Some(&b'\n') {
+                    continue;
+                }
+                // Fork the index only on the first standalone CR. Tree-sitter
+                // advances rows on LF, while LSP also counts standalone CR.
+                editor_starts.get_or_insert_with(|| line_starts.clone());
+            } else {
+                line_starts.push_back(i + 1);
+            }
+            if let Some(starts) = &mut editor_starts {
+                starts.push_back(i + 1);
+            }
+        }
+        LineNumbers {
+            line_starts,
+            editor_starts,
+            src,
+        }
+    }
+
+    /// Byte offsets of lines delimited by LF, CRLF or CR.
+    pub fn editor_line_starts(&self) -> &Vector<usize> {
+        self.editor_starts.as_ref().unwrap_or(&self.line_starts)
     }
 
     /// The index of the line at the given byte offset.

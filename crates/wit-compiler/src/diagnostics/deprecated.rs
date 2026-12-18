@@ -10,11 +10,11 @@ pub(crate) const DEPRECATED: LintPass = LintPass {
 };
 
 const QUERY: &str = r#"
-    ["float32" "float64"] @deprecated
+    ((ty (id) @deprecated) (#any-of? @deprecated "float32" "float64"))
 "#;
 
 fn lint_deprecated(ctx: LintContext<'_>) {
-    let lang = tree_sitter_wit::language();
+    let lang = tree_sitter_wit::LANGUAGE.into();
     let query = Query::new(&lang, QUERY).unwrap();
 
     let mut cursor = QueryCursor::new();

@@ -1,0 +1,106 @@
+---
+source: crates/wit-compiler/src/queries/lowering.rs
+info:
+  src: "interface i { resource r { constructor() -> result<r, string>; } }"
+  ast: "(source_file (interface_item name: (id) (body (resource_item name: (id) (body (resource_method (param_list) (result_list (ty (result (ty (id)) (ty))))))))))"
+---
+Package {
+    docs: None,
+    id: None,
+    worlds: {},
+    interfaces: {
+        InterfaceIndex {
+            file: FilePath(
+                Id {
+                    value: 1,
+                },
+            ),
+            index: RawIndex(
+                1,
+            ),
+        }: Interface {
+            name: Ident(
+                Id {
+                    value: 1,
+                },
+            ),
+            docs: None,
+            items: [
+                Type(
+                    Resource(
+                        Resource {
+                            name: Ident(
+                                Id {
+                                    value: 2,
+                                },
+                            ),
+                            index: ResourceIndex {
+                                file: FilePath(
+                                    Id {
+                                        value: 1,
+                                    },
+                                ),
+                                index: RawIndex(
+                                    1,
+                                ),
+                            },
+                            docs: None,
+                            constructor: Some(
+                                Constructor {
+                                    docs: None,
+                                    params: [],
+                                    result: Some(
+                                        Result {
+                                            ok: Some(
+                                                UserDefinedType(
+                                                    ItemReference {
+                                                        file: FilePath(
+                                                            Id {
+                                                                value: 1,
+                                                            },
+                                                        ),
+                                                        scope: Interface(
+                                                            InterfaceIndex {
+                                                                file: FilePath(
+                                                                    Id {
+                                                                        value: 1,
+                                                                    },
+                                                                ),
+                                                                index: RawIndex(
+                                                                    1,
+                                                                ),
+                                                            },
+                                                        ),
+                                                        kind: Resource(
+                                                            ResourceIndex {
+                                                                file: FilePath(
+                                                                    Id {
+                                                                        value: 1,
+                                                                    },
+                                                                ),
+                                                                index: RawIndex(
+                                                                    1,
+                                                                ),
+                                                            },
+                                                        ),
+                                                    },
+                                                ),
+                                            ),
+                                            err: Some(
+                                                Builtin(
+                                                    String,
+                                                ),
+                                            ),
+                                        },
+                                    ),
+                                },
+                            ),
+                            methods: [],
+                            static_methods: [],
+                        },
+                    ),
+                ),
+            ],
+        },
+    },
+}

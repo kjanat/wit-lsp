@@ -1,4 +1,3 @@
-use tree_sitter::Range;
 use wit_compiler::ast::{self, AstNode, HasSource};
 
 use crate::code_actions::{Action, CodeActionContext, TextEdit};
@@ -23,22 +22,46 @@ pub(crate) fn extract_type_alias_action(ctx: &CodeActionContext<'_>) -> Option<A
         return None;
     }
 
-    let parent_item = if let Some(item) = ctx.next_ancestor::<ast::InterfaceItems<'_>>() {
-        item.syntax()
-    } else {
-        let item = ctx.next_ancestor::<ast::WorldItems<'_>>()?;
-        item.syntax()
-    };
+    let parent_item = std::iter::successors(ty.syntax().parent(), |n| n.parent()).find(|node| {
+        node.parent().is_some_and(|body| {
+            body.kind() == "body"
+                && body.parent().is_some_and(|parent| {
+                    matches!(
+                        parent.kind(),
+                        "interface_item" | "world_item" | "extern_type"
+                    )
+                })
+        })
+    })?;
 
-    let Range { start_byte, .. } = parent_item.range();
+    // Documentation and attributes precede the declaration as siblings.
+    // Inserting between them and the item would attach them to the new alias.
+    let first = std::iter::successors(parent_item.prev_sibling(), |n| n.prev_sibling())
+        .take_while(|n| {
+            ast::Comment::cast(*n).is_some()
+                || ast::GateItem::cast(*n).is_some()
+                || n.kind() == "external_id"
+        })
+        // Look through ordinary comments for gates without moving the
+        // insertion point ahead of unrelated comments on preceding items.
+        .filter(|n| ast::Comment::cast(*n).is_none() || n.child_by_field_name("doc").is_some())
+        .last()
+        .unwrap_or(parent_item);
+    let start_byte = first.start_byte();
     let derived_name: String = type_alias_name(ty, ctx.src());
     let type_definition = ty.utf8_text(ctx.src());
-    let indentation = " ".repeat(parent_item.range().start_point.column);
+    let prefix = ctx.src()[..start_byte].rsplit(['\r', '\n']).next().unwrap();
+    let indentation = if prefix.trim().is_empty() { prefix } else { "" };
+    let newline = match ctx.src().find(['\r', '\n']).map(|i| &ctx.src()[i..]) {
+        Some(s) if s.starts_with("\r\n") => "\r\n",
+        Some(s) if s.starts_with('\r') => "\r",
+        _ => "\n",
+    };
 
     let mut builder = TextEdit::builder();
     builder.insert(
         start_byte,
-        format!("type {derived_name} = {type_definition};\n{indentation}"),
+        format!("type {derived_name} = {type_definition};{newline}{indentation}"),
     );
     builder.replace(ty.syntax().byte_range(), derived_name);
 
@@ -46,13 +69,10 @@ pub(crate) fn extract_type_alias_action(ctx: &CodeActionContext<'_>) -> Option<A
 }
 
 fn type_alias_name(ty: ast::Ty<'_>, src: &str) -> String {
-    let cursor = ty.syntax().walk();
-
     let mut text = String::new();
 
-    let pieces = wit_compiler::traverse::cursor(cursor, wit_compiler::traverse::Order::Post)
-        .filter(|n| !n.is_error() && !n.is_extra())
-        .filter(|n| n.child_count() == 0)
+    let pieces = wit_compiler::traverse::tokens(ty.syntax())
+        .filter(|n| !n.is_error())
         .map(|n| n.utf8_text(src.as_bytes()).unwrap())
         .flat_map(|piece| piece.split(|c: char| !c.is_alphanumeric()))
         .filter(|piece| !piece.is_empty());
@@ -62,6 +82,10 @@ fn type_alias_name(ty: ast::Ty<'_>, src: &str) -> String {
             text.push('-');
         }
 
+        // The size in list<T, N> cannot start a WIT identifier component.
+        if piece.starts_with(|c: char| c.is_ascii_digit()) {
+            text.push_str("size");
+        }
         text.push_str(piece);
     }
 
@@ -71,6 +95,63 @@ fn type_alias_name(ty: ast::Ty<'_>, src: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alias_names_ignore_comments_inside_types() {
+        for comment in ["/* 123 */", "// 123\n", "/** 123 */", "/// 123\n"] {
+            let src = format!("interface i {{ type a = list<{comment}list<u32>>; }}");
+            let tree = wit_compiler::Tree::parse(&src);
+            assert!(!tree.root_node().has_error(), "{src}");
+            let ty = tree.iter().find_map(ast::Ty::cast).unwrap();
+            assert_eq!(type_alias_name(ty, &src), "list-list-u32", "{comment}");
+        }
+    }
+
+    code_action_test! {
+        name: sized_list_after_commented_gate,
+        code_action: extract_type_alias_action,
+        before: {
+            "file.wit": r#"
+                interface x {
+                    @since(version = 1.0.0) /* explanation */ f: func(x: list< /* HERE */ list<u8, 4>>);
+                }
+            "#,
+        },
+        after: {
+            "file.wit": r#"
+                interface x {
+                    type list-list-u8-size4 = list< /* HERE */ list<u8, 4>>;
+                    @since(version = 1.0.0) /* explanation */ f: func(x: list-list-u8-size4);
+                }
+            "#,
+        },
+    }
+
+    code_action_test! {
+        name: preserve_function_docs_and_gate,
+        code_action: extract_type_alias_action,
+        before: {
+            "file.wit": r#"
+                interface x {
+                    /// Function documentation
+                    /// with another line.
+                    @since(version = 1.0.0)
+                    f: func(x: list< /* HERE */ list<u32>>);
+                }
+            "#,
+        },
+        after: {
+            "file.wit": r#"
+                interface x {
+                    type list-list-u32 = list< /* HERE */ list<u32>>;
+                    /// Function documentation
+                    /// with another line.
+                    @since(version = 1.0.0)
+                    f: func(x: list-list-u32);
+                }
+            "#,
+        },
+    }
 
     code_action_test! {
         name: function_arg_in_interface,

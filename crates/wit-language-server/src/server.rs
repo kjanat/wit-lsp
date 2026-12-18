@@ -216,7 +216,7 @@ impl tower_lsp::LanguageServer for LanguageServer {
                 text_document_sync: Some(TextDocumentSyncCapability::Options(
                     TextDocumentSyncOptions {
                         open_close: Some(true),
-                        change: Some(TextDocumentSyncKind::FULL),
+                        change: Some(TextDocumentSyncKind::INCREMENTAL),
                         save: Some(TextDocumentSyncSaveOptions::SaveOptions(SaveOptions {
                             include_text: Some(true),
                         })),
@@ -315,7 +315,13 @@ impl tower_lsp::LanguageServer for LanguageServer {
         tracing::debug!(size = text.len(), path, "File opened");
         let ws = state.ws;
         ws.update(state.wit_db(), path, text);
-        state.open.insert(uri.to_string(), version);
+        state.open.insert(
+            uri.to_string(),
+            OpenDocument {
+                version,
+                synchronized: true,
+            },
+        );
         drop(state);
         self.refresh_analysis().await;
     }
@@ -327,31 +333,60 @@ impl tower_lsp::LanguageServer for LanguageServer {
 
         let mut state = self.lock().await;
 
-        let Some(version) = state.open.get(path) else {
+        let Some(document) = state.open.get_mut(path) else {
             return;
         };
-        if params.text_document.version <= *version {
+        let version = params.text_document.version;
+        if version <= document.version {
             return;
         }
-        if params
+        document.version = version;
+        // A full replacement supersedes all earlier changes in this batch.
+        // After a rejected edit, subsequent deltas refer to an unknown buffer.
+        let replacement = params
             .content_changes
             .iter()
-            .any(|change| change.range.is_some())
-        {
-            tracing::warn!("Incremental document updating isn't supported");
+            .rposition(|c| c.range.is_none());
+        if !document.synchronized && replacement.is_none() {
             return;
         }
-        state
-            .open
-            .insert(path.to_owned(), params.text_document.version);
+        document.synchronized = false;
+        let ws = state.ws;
+        let db = state.wit_db();
+        let Some(file) = ws.lookup_by_path(db, path) else {
+            return;
+        };
 
-        for change in params.content_changes {
-            let TextDocumentContentChangeEvent { text, .. } = change;
-
-            tracing::debug!(size = text.len(), path, "File changed");
-            let ws = state.ws;
-            ws.update(state.wit_db(), path, text);
+        // Each range refers to the result of the preceding change. Publish
+        // the text and edited tree only after the entire batch is valid.
+        let mut batch = file.edit(db);
+        let changes = params
+            .content_changes
+            .into_iter()
+            .skip(replacement.unwrap_or(0));
+        for (index, change) in changes.enumerate() {
+            let TextDocumentContentChangeEvent { range, text, .. } = change;
+            let Some(range) = range else {
+                batch.replace_all(text);
+                continue;
+            };
+            let positions = if index == 0 {
+                utils::Positions::new(db, file)
+            } else {
+                utils::Positions::for_text(batch.text())
+            };
+            let Ok(bytes) = positions.to_range(range) else {
+                tracing::warn!(
+                    path,
+                    ?range,
+                    "Invalid document change, waiting for full text"
+                );
+                return;
+            };
+            batch.replace_range(bytes, &text);
         }
+        batch.commit(db);
+        state.open.get_mut(path).unwrap().synchronized = true;
         drop(state);
         self.refresh_analysis().await;
     }
@@ -362,8 +397,9 @@ impl tower_lsp::LanguageServer for LanguageServer {
 
         let mut state = self.lock().await;
         let uri = params.text_document.uri;
-        if state.open.contains_key(uri.as_str()) {
+        if let Some(document) = state.open.get_mut(uri.as_str()) {
             if let Some(text) = params.text {
+                document.synchronized = true;
                 let ws = state.ws;
                 ws.update(state.wit_db(), uri.as_str(), text);
             }
@@ -599,7 +635,8 @@ impl tower_lsp::LanguageServer for LanguageServer {
                 file,
                 point,
                 &params.new_name,
-                snap.versioned_edits.then_some(&snap.versions),
+                &snap.open,
+                snap.versioned_edits,
             )
             .map(Some)
         };
@@ -709,6 +746,13 @@ impl tower_lsp::LanguageServer for LanguageServer {
     ) -> Result<Option<CodeActionResponse>, Error> {
         let snap = self.snapshot().await;
 
+        if snap
+            .open
+            .get(params.text_document.uri.as_str())
+            .is_some_and(|doc| !doc.synchronized)
+        {
+            return Ok(None);
+        }
         let actions = crate::code_actions::resolve(snap.db(), snap.ws, params);
 
         Ok(actions)
@@ -746,6 +790,13 @@ struct DumpAstResponse {
     ast: String,
 }
 
+/// The latest editor version seen, including batches we could not apply.
+#[derive(Debug, Copy, Clone)]
+pub(crate) struct OpenDocument {
+    pub version: i32,
+    pub synchronized: bool,
+}
+
 /// The language server's internal state.
 #[derive(Debug)]
 struct State {
@@ -758,7 +809,7 @@ struct State {
     semantic_legend: SemanticTokensLegend,
     versioned_edits: bool,
     disk: WorkspaceFiles,
-    open: HashMap<String, i32>,
+    open: HashMap<String, OpenDocument>,
     watch_registration: bool,
     diagnostic_refresh: bool,
     semantic_refresh: bool,
@@ -832,7 +883,7 @@ impl State {
     fn snapshot(&self) -> Snapshot {
         Snapshot {
             db: self.db.snapshot(),
-            versions: self.open.clone(),
+            open: self.open.clone(),
             versioned_edits: self.versioned_edits,
             ws: self.ws,
             hover_markdown: self.hover_markdown,
@@ -873,7 +924,7 @@ impl Default for State {
 /// directly you allow other readonly queries to run in parallel.
 #[derive(Debug)]
 struct Snapshot {
-    versions: HashMap<String, i32>,
+    open: HashMap<String, OpenDocument>,
     ws: Workspace,
     db: salsa::Snapshot<Database>,
     hover_markdown: bool,

@@ -5,7 +5,7 @@ use im::{OrdMap, Vector};
 
 use crate::{
     Db, Text,
-    ast::{AstNode, HasSource},
+    ast::AstNode,
     diagnostics::{Diagnostics, Location, MismatchedPackageDeclaration},
 };
 
@@ -83,10 +83,13 @@ fn resolve_id(db: &dyn Db, files: &Vector<SourceFile>) -> Option<PackageId> {
         let ast = crate::queries::parse(db, f);
 
         if let Some(node) = ast.source_file(db).decl_opt() {
-            let pkg_id = node.package_name().map(|node| {
-                let raw = node.utf8_text(f.contents(db));
-                PackageId::new(db, raw.into())
-            });
+            let pkg_id = node
+                .decl_head()
+                .and_then(|head| head.name_range())
+                .map(|range| {
+                    let raw = &f.contents(db)[range.start_byte..range.end_byte];
+                    PackageId::new(db, raw.into())
+                });
 
             if let Some(new_id) = pkg_id {
                 let location = Location::new(f.path(db), node.range());
@@ -249,7 +252,7 @@ mod tests {
             "named/package.wit" => "package some-namespace:package;",
             "named/with/version.wit" => "package another-namespace:package@1.2.3;",
             "merge/empty.wit" => "",
-            "merge/package-decl.wit" => "package merge:some-package",
+            "merge/package-decl.wit" => "package merge:some-package;",
         });
 
         let packages = workspace_packages(&db, ws);
@@ -266,8 +269,8 @@ mod tests {
         let db = Compiler::default();
 
         let ws = workspace!(db, {
-            "first.wit" => "package conflict:first",
-            "second.wit" => "package conflict:second",
+            "first.wit" => "package conflict:first;",
+            "second.wit" => "package conflict:second;",
         });
 
         let diags = workspace_packages::accumulated::<Diagnostics>(&db, ws);

@@ -18,14 +18,14 @@ expression: diags
                 ),
                 range: Range {
                     start_byte: 0,
-                    end_byte: 23,
+                    end_byte: 24,
                     start_point: Point {
                         row: 0,
                         column: 0,
                     },
                     end_point: Point {
                         row: 0,
-                        column: 23,
+                        column: 24,
                     },
                 },
             },
@@ -42,14 +42,14 @@ expression: diags
                 ),
                 range: Range {
                     start_byte: 0,
-                    end_byte: 22,
+                    end_byte: 23,
                     start_point: Point {
                         row: 0,
                         column: 0,
                     },
                     end_point: Point {
                         row: 0,
-                        column: 22,
+                        column: 23,
                     },
                 },
             },

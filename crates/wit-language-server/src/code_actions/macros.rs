@@ -28,7 +28,8 @@ macro_rules! code_action_test {
                     let comment = ast
                         .tree(&db)
                         .iter()
-                        .find_map(wit_compiler::ast::Comment::cast)?;
+                        .filter_map(wit_compiler::ast::Comment::cast)
+                        .find(|comment| comment.text(f.contents(&db)) == "HERE")?;
                     let path = f.path(&db).raw_path(&db).clone();
                     Some((path, crate::utils::Positions::new(&db, f).to_lsp(comment.range())))
                 })

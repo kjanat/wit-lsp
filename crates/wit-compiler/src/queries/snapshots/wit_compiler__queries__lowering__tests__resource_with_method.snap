@@ -2,7 +2,7 @@
 source: crates/wit-compiler/src/queries/lowering.rs
 info:
   src: "interface i { resource r { method: func(arg1: string, arg2: bool) -> u32; } }"
-  ast: "(source_file (top_level_item (interface_item name: (identifier) items: (interface_items (typedef_item (resource_item name: (identifier) methods: (resource_method (func_item name: (identifier) ty: (func_type params: (param_list params: (named_type name: (identifier) ty: (ty (builtins))) params: (named_type name: (identifier) ty: (ty (builtins)))) result: (result_list (ty (builtins))))))))))))"
+  ast: "(source_file (interface_item name: (id) (body (resource_item name: (id) (body (resource_method (func_item name: (id) (func_type (param_list (named_type name: (id) type: (ty)) (named_type name: (id) type: (ty))) (result_list (ty))))))))))"
 ---
 Package {
     docs: None,
@@ -66,6 +66,7 @@ Package {
                                                 ),
                                             },
                                         ),
+                                        is_async: false,
                                         docs: None,
                                         params: [
                                             Parameter {

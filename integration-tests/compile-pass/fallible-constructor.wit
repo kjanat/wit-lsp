@@ -1,0 +1,17 @@
+package example:test;
+
+interface api {
+    resource remote {
+        constructor(url: string) -> result<remote, string>;
+    }
+}
+
+interface storage {
+    resource file {
+        constructor() -> result<file>;
+    }
+
+    resource directory {
+        constructor();
+    }
+}

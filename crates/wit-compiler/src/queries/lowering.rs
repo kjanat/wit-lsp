@@ -5,7 +5,9 @@ use crate::{
     Db, Text,
     access::{AnyFuncItemIndex, InterfaceIndex, NodeKind, Pointer, WorldIndex},
     ast::{self, AstNode, HasAttr, HasIdent as _},
-    diagnostics::{Diagnostics, DuplicateName, Location, MultiplePackageDocs, UnknownName},
+    diagnostics::{
+        Diagnostics, DuplicateName, Location, MultiplePackageDocs, SyntaxError, UnknownName,
+    },
     hir,
     queries::{
         Ast, FilePath, Package, SourceFile, Workspace,
@@ -174,16 +176,13 @@ pub(crate) fn lower_func_definition(
     let ctx = Context::new(db, ws, ptr);
     let node = ctx.get(ptr);
 
-    let ty = node.func_type()?;
-    let (params, return_value) = lower_func_ty(ctx, ty)?;
-
-    Some(hir::FuncItem {
-        name: meta.name(db),
-        index: AnyFuncItemIndex::Standalone(meta.index(db)),
-        docs: node.docs(ctx.src),
-        params,
-        return_value,
-    })
+    lower_func_ty(
+        ctx,
+        node.func_type()?,
+        meta.name(db),
+        AnyFuncItemIndex::Standalone(meta.index(db)),
+        node.docs(ctx.src),
+    )
 }
 
 #[derive(Copy, Clone)]
@@ -222,22 +221,32 @@ impl<'db> Context<'db> {
 fn lower_func_ty(
     ctx: Context<'_>,
     ty: ast::FuncType<'_>,
-) -> Option<(Vector<hir::Parameter>, Option<hir::ReturnValue>)> {
-    let params = ty.param_list()?;
+    name: Ident,
+    index: AnyFuncItemIndex,
+    docs: Option<Text>,
+) -> Option<hir::FuncItem> {
+    let params = ty.iter_param_lists().next()?;
     let params = lower_params(ctx, params)?;
 
     let return_value = ty
-        .result_list_opt()
+        .iter_result_lists()
+        .next()
         .and_then(|ret| lower_return_value(ctx, ret));
 
-    Some((params, return_value))
+    Some(hir::FuncItem {
+        name,
+        index,
+        docs,
+        is_async: ty.syntax().child(0).is_some_and(|n| n.kind() == "async"),
+        params,
+        return_value,
+    })
 }
 
 fn lower_return_value(ctx: Context<'_>, node: ast::ResultList<'_>) -> Option<hir::ReturnValue> {
-    let ty = if let Some(result_list) = node.named_type_list_opt() {
-        lower_named_result_list(ctx, result_list)
-            .unwrap_or(hir::ReturnValue::Single(hir::Type::Error))
-    } else if let Some(ty) = node.ty_opt() {
+    let ty = if node.iter_named_types().next().is_some() {
+        lower_named_result_list(ctx, node).unwrap_or(hir::ReturnValue::Single(hir::Type::Error))
+    } else if let Some(ty) = node.iter_tys().next() {
         let ty = lower_type(ctx, ty).unwrap_or(hir::Type::Error);
         hir::ReturnValue::Single(ty)
     } else {
@@ -253,11 +262,7 @@ fn lower_return_value(ctx: Context<'_>, node: ast::ResultList<'_>) -> Option<hir
 fn lower_params(ctx: Context<'_>, node: ast::ParamList<'_>) -> Option<Vector<hir::Parameter>> {
     let mut params: Vector<(Location, hir::Parameter)> = Vector::new();
 
-    for param in node
-        .named_type_list_opt()
-        .into_iter()
-        .flat_map(|n| n.iter_named_types())
-    {
+    for param in node.iter_named_types() {
         let location = Location::new(ctx.path(), param.range());
 
         let Some(param) = lower_param(ctx, param) else {
@@ -281,7 +286,7 @@ fn lower_params(ctx: Context<'_>, node: ast::ParamList<'_>) -> Option<Vector<hir
 
 fn lower_named_result_list(
     ctx: Context<'_>,
-    result_list: ast::NamedTypeList<'_>,
+    result_list: ast::ResultList<'_>,
 ) -> Option<hir::ReturnValue> {
     let mut names: OrdMap<Ident, (Location, hir::Type)> = OrdMap::new();
 
@@ -451,13 +456,55 @@ pub(crate) fn lower_constructor(
     let ctx = Context::new(db, ws, ptr);
     let node = ctx.get(ptr);
 
-    let params = node.param_list()?;
+    let params = node.iter_param_lists().next()?;
     let params = lower_params(ctx, params)?;
 
     Some(hir::Constructor {
         docs: node.docs(ctx.src),
         params,
+        result: node
+            .iter_result_lists()
+            .next()
+            .map(|list| Box::new(lower_constructor_result(ctx, list).unwrap_or(hir::Type::Error))),
     })
+}
+
+fn lower_constructor_result(ctx: Context<'_>, list: ast::ResultList<'_>) -> Option<hir::Type> {
+    if super::parsing::has_syntax_error(list.syntax()) {
+        return None;
+    }
+    let ty = list.iter_tys().next()?;
+    if let Some(result) = ty.result_opt() {
+        return resolve_result(ctx, result);
+    }
+
+    // Follow aliases for validation only. Keep the original reference in the HIR.
+    let named = resolve_user_defined_type(ctx, ty.id_opt()?)?;
+    let mut target = named.clone();
+    let mut visited = std::collections::HashSet::new();
+    while let hir::Type::UserDefinedType(reference) = target {
+        let TypeDefinitionMetadata::Alias(alias) =
+            super::namespace::type_metadata(ctx.db, ctx.ws, reference)?
+        else {
+            break;
+        };
+        if !visited.insert(alias.index(ctx.db)) {
+            break;
+        }
+        target = lower_type_alias(ctx.db, ctx.ws, alias)?.ty;
+    }
+    match target {
+        hir::Type::Result { ok: Some(_), .. } => Some(named),
+        hir::Type::Error => None,
+        _ => {
+            let diag = SyntaxError {
+                location: Location::new(ctx.path(), ty.range()),
+                rule: Some("constructor result".into()),
+            };
+            Diagnostics::push(ctx.db, diag.into());
+            None
+        }
+    }
 }
 
 #[salsa::tracked]
@@ -471,24 +518,14 @@ pub(crate) fn lower_method(
     let ctx = Context::new(db, ws, ptr);
     let node = ctx.get(ptr);
 
-    let func_ty = node.func_type()?;
-
-    let params = func_ty.param_list()?;
-    let params = lower_params(ctx, params)?;
-
-    let return_value = func_ty
-        .result_list_opt()
-        .and_then(|return_value| lower_return_value(ctx, return_value));
-
-    let item = hir::FuncItem {
-        name: meta.name(db),
-        docs: node.docs(ctx.src),
-        index: AnyFuncItemIndex::Method(meta.index(db)),
-        params,
-        return_value,
-    };
-
-    Some(hir::ResourceMethod(item))
+    lower_func_ty(
+        ctx,
+        node.func_type()?,
+        meta.name(db),
+        AnyFuncItemIndex::Method(meta.index(db)),
+        node.docs(ctx.src),
+    )
+    .map(hir::ResourceMethod)
 }
 
 #[salsa::tracked]
@@ -502,24 +539,14 @@ pub(crate) fn lower_static_method(
     let ctx = Context::new(db, ws, ptr);
     let node = ctx.get(ptr);
 
-    let func_ty = node.func_type()?;
-
-    let params = func_ty.param_list()?;
-    let params = lower_params(ctx, params)?;
-
-    let return_value = func_ty
-        .result_list_opt()
-        .and_then(|return_value| lower_return_value(ctx, return_value));
-
-    let item = hir::FuncItem {
-        name: meta.name(db),
-        docs: node.docs(ctx.src),
-        index: AnyFuncItemIndex::StaticMethod(meta.index(db)),
-        params,
-        return_value,
-    };
-
-    Some(hir::StaticResourceMethod(item))
+    lower_func_ty(
+        ctx,
+        node.iter_func_types().next()?,
+        meta.name(db),
+        AnyFuncItemIndex::StaticMethod(meta.index(db)),
+        node.docs(ctx.src),
+    )
+    .map(hir::StaticResourceMethod)
 }
 
 #[salsa::tracked]
@@ -641,32 +668,45 @@ pub(crate) enum TopLevelItem {
 /// Resolve a [`ast::Ty`] into a [`hir::Type`]. If resolution fails for whatever
 /// reason, [`None`] is returned.
 fn lower_type(ctx: Context<'_>, node: ast::Ty<'_>) -> Option<hir::Type> {
-    if let Some(node) = node.builtin() {
-        let builtin = resolve_builtin(ctx, node)?;
+    if let Some(builtin) = resolve_builtin(node.utf8_text(ctx.src)) {
         return Some(hir::Type::Builtin(builtin));
     }
 
-    if let Some(list) = node.list() {
+    if let Some(future) = node.future_opt() {
+        return Some(hir::Type::Future(lower_payload(ctx, future.ty_opt())?));
+    }
+
+    if let Some(stream) = node.stream_opt() {
+        return Some(hir::Type::Stream(lower_payload(ctx, stream.ty_opt())?));
+    }
+
+    if let Some(map) = node.map_opt() {
+        let key = resolve_builtin(map.key()?.utf8_text(ctx.src))?;
+        let value = Box::new(lower_type(ctx, map.value()?)?);
+        return Some(hir::Type::Map { key, value });
+    }
+
+    if let Some(list) = node.list_opt() {
         return resolve_list(ctx, list);
     }
 
-    if let Some(result) = node.result() {
+    if let Some(result) = node.result_opt() {
         return resolve_result(ctx, result);
     }
 
-    if let Some(option) = node.option() {
+    if let Some(option) = node.option_opt() {
         return resolve_option(ctx, option);
     }
 
-    if let Some(handle) = node.handle() {
+    if let Some(handle) = node.handle_opt() {
         return resolve_handle(ctx, handle);
     }
 
-    if let Some(tuple) = node.tuple() {
+    if let Some(tuple) = node.tuple_opt() {
         return resolve_tuple(ctx, tuple);
     }
 
-    if let Some(ty) = node.id() {
+    if let Some(ty) = node.id_opt() {
         return resolve_user_defined_type(ctx, ty);
     }
 
@@ -674,13 +714,8 @@ fn lower_type(ctx: Context<'_>, node: ast::Ty<'_>) -> Option<hir::Type> {
 }
 
 fn resolve_handle(ctx: Context<'_>, handle: ast::Handle<'_>) -> Option<hir::Type> {
-    let (ty, borrowed) = if let Some(node) = handle.borrowed_handle() {
-        (node.id()?, true)
-    } else {
-        let node = handle.owned_handle()?;
-        (node.id()?, false)
-    };
-
+    let ty = handle.id()?;
+    let borrowed = handle.utf8_text(ctx.src).starts_with("borrow");
     let ty = resolve_user_defined_type(ctx, ty)?;
 
     Some(hir::Type::Handle {
@@ -692,13 +727,10 @@ fn resolve_handle(ctx: Context<'_>, handle: ast::Handle<'_>) -> Option<hir::Type
 fn resolve_tuple(ctx: Context<'_>, tuple: ast::Tuple<'_>) -> Option<hir::Type> {
     let mut elements = Vector::new();
 
-    for ty in tuple
-        .tuple_list_opt()
-        .into_iter()
-        .flat_map(|t| t.iter_tys())
-    {
-        let ty = lower_type(ctx, ty)?;
-        elements.push_back(ty);
+    for ty in tuple.tuple_list().into_iter().flat_map(|t| t.iter_tys()) {
+        if !ty.syntax().byte_range().is_empty() {
+            elements.push_back(lower_type(ctx, ty)?);
+        }
     }
 
     Some(hir::Type::Tuple(elements))
@@ -730,34 +762,42 @@ fn resolve_option(ctx: Context<'_>, option: ast::Option_<'_>) -> Option<hir::Typ
     Some(hir::Type::Option(Box::new(element)))
 }
 
-fn resolve_result(ctx: Context<'_>, result: ast::Result_<'_>) -> Option<hir::Type> {
-    let ok = match result.ok_opt() {
-        Some(ty) => {
-            let ty = lower_type(ctx, ty)?;
-            Some(Box::new(ty))
-        }
-        None => None,
-    };
-    let err = match result.err_opt() {
-        Some(ty) => {
-            let ty = lower_type(ctx, ty)?;
-            Some(Box::new(ty))
-        }
-        None => None,
-    };
+// Distinguish an omitted payload from a present type that failed to resolve.
+fn lower_payload(ctx: Context<'_>, ty: Option<ast::Ty<'_>>) -> Option<Option<Box<hir::Type>>> {
+    match ty {
+        Some(ty) => Some(Some(Box::new(lower_type(ctx, ty)?))),
+        None => Some(None),
+    }
+}
 
-    Some(hir::Type::Result { ok, err })
+fn resolve_result(ctx: Context<'_>, result: ast::Result_<'_>) -> Option<hir::Type> {
+    let (ok, err) = result.payloads();
+    Some(hir::Type::Result {
+        ok: lower_payload(ctx, ok)?,
+        err: lower_payload(ctx, err)?,
+    })
 }
 
 fn resolve_list(ctx: Context<'_>, list: ast::List<'_>) -> Option<hir::Type> {
     let element = list.ty()?;
     let element = lower_type(ctx, element)?;
-    Some(hir::Type::List(Box::new(element)))
+    let Some(size) = list.iter_sizes().next() else {
+        return Some(hir::Type::List(Box::new(element)));
+    };
+    match size.utf8_text(ctx.src).parse::<u32>() {
+        Ok(len) => Some(hir::Type::FixedLengthList(Box::new(element), len)),
+        Err(_) => {
+            let diag = SyntaxError {
+                location: Location::new(ctx.path(), size.range()),
+                rule: Some("list size".into()),
+            };
+            Diagnostics::push(ctx.db, diag.into());
+            Some(hir::Type::Error)
+        }
+    }
 }
 
-fn resolve_builtin(ctx: Context<'_>, builtin: ast::Builtin<'_>) -> Option<hir::Builtin> {
-    let name = builtin.utf8_text(ctx.src);
-
+fn resolve_builtin(name: &str) -> Option<hir::Builtin> {
     match name {
         "u8" => Some(hir::Builtin::U8),
         "u16" => Some(hir::Builtin::U16),
@@ -773,13 +813,7 @@ fn resolve_builtin(ctx: Context<'_>, builtin: ast::Builtin<'_>) -> Option<hir::B
         "bool" => Some(hir::Builtin::Boolean),
         "string" => Some(hir::Builtin::String),
 
-        other => {
-            unreachable!(
-                "Unknown builtin type, \"{other}\" at {:#} ({:?})",
-                builtin.syntax(),
-                builtin.range(),
-            )
-        }
+        _ => None,
     }
 }
 
@@ -952,6 +986,7 @@ mod tests {
         empty_resource_with_braces: "interface i { resource empty {} }",
         resource_with_parameterless_constructor: "interface i { resource r { constructor(); } }",
         resource_with_constructor: "interface i { resource r { constructor(arg1: string, arg2: bool); } }",
+        resource_with_fallible_constructor: "interface i { resource r { constructor() -> result<r, string>; } }",
         resource_with_method: "interface i { resource r { method: func(arg1: string, arg2: bool) -> u32; } }",
         resource_with_static_method: "interface i { resource r { method: static func(arg1: string, arg2: bool) -> u32; } }",
         empty_variant: "interface i { variant v {} }",
@@ -986,6 +1021,152 @@ mod tests {
         world_with_external_import: "world with-import {
             import wasi:filesystem/filesystem;
         }"
+    }
+
+    #[test]
+    fn constructor_preserves_named_result_reference() {
+        for decl in [
+            "type opened = result<r, string>;",
+            "type opened = other; type other = result<r>;",
+        ] {
+            let db = Compiler::default();
+            let path = FilePath::new(&db, "constructor.wit".into());
+            let src = format!(
+                "package example:demo; interface i {{ resource r {{ constructor() -> opened; }} {decl} }}"
+            );
+            let file = SourceFile::new(&db, path, src.into());
+            let ws = Workspace::new(&db, OrdMap::unit(path, file));
+            let pkg = crate::queries::workspace_packages(&db, ws)[0];
+            let lowered = lower_package(&db, ws, pkg);
+            let diagnostics = crate::diagnostics::check_all(&db, ws);
+            assert!(diagnostics.is_empty(), "{diagnostics:?}");
+            let items = &lowered.interfaces.values().next().unwrap().items;
+            let hir::InterfaceItem::Type(hir::TypeDefinition::Resource(resource)) = &items[0]
+            else {
+                panic!("expected resource");
+            };
+            let hir::InterfaceItem::Type(hir::TypeDefinition::TypeAlias(alias)) = &items[1] else {
+                panic!("expected result alias");
+            };
+            let constructor = resource.constructor.as_ref().unwrap();
+            assert!(matches!(constructor.result.as_deref(),
+                Some(hir::Type::UserDefinedType(reference))
+                    if reference.kind == hir::ItemReferenceKind::TypeAlias(alias.index)
+            ));
+        }
+    }
+
+    #[test]
+    fn constructor_rejects_names_that_do_not_resolve_to_results() {
+        for decl in [
+            "type opened = string;",
+            "type opened = future<u32>;",
+            "type opened = stream;",
+            "type opened = map<string, u32>;",
+            "type opened = result<_, string>;",
+            "type opened = opened;",
+            "record opened { value: string }",
+        ] {
+            let db = Compiler::default();
+            let path = FilePath::new(&db, "constructor.wit".into());
+            let src = format!("interface i {{ resource r {{ constructor() -> opened; }} {decl} }}");
+            let file = SourceFile::new(&db, path, src.into());
+            let ws = Workspace::new(&db, OrdMap::unit(path, file));
+            assert!(crate::queries::parse::accumulated::<Diagnostics>(&db, file).is_empty());
+            let diagnostics = crate::diagnostics::check_all(&db, ws);
+            assert!(
+                matches!(
+                    diagnostics.as_slice(),
+                    [crate::diagnostics::Diagnostic::SyntaxError(_)]
+                ),
+                "{decl}: {diagnostics:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn async_qualifier_is_preserved_on_functions_and_methods() {
+        for qualifier in ["", "async "] {
+            let db = Compiler::default();
+            let path = FilePath::new(&db, "async.wit".into());
+            let src = format!(
+                "interface i {{ f: {qualifier}func(); resource r {{
+                m: {qualifier}func(); s: static {qualifier}func();
+            }} }}"
+            );
+            let file = SourceFile::new(&db, path, src.into());
+            let ws = Workspace::new(&db, OrdMap::unit(path, file));
+            let pkg = crate::queries::workspace_packages(&db, ws)[0];
+            let lowered = lower_package(&db, ws, pkg);
+            assert!(crate::diagnostics::check_all(&db, ws).is_empty());
+            let items = &lowered.interfaces.values().next().unwrap().items;
+            let hir::InterfaceItem::Func(f) = &items[0] else {
+                panic!("expected function")
+            };
+            let hir::InterfaceItem::Type(hir::TypeDefinition::Resource(r)) = &items[1] else {
+                panic!("expected resource")
+            };
+            for func in [f, &r.methods[0].0, &r.static_methods[0].0] {
+                assert_eq!(func.is_async, !qualifier.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn lower_container_types() {
+        use hir::{Builtin, Type};
+        for (ty, expected) in [
+            ("list<u8>", Type::List(Box::new(Type::Builtin(Builtin::U8)))),
+            (
+                "list<u8, 4>",
+                Type::FixedLengthList(Box::new(Type::Builtin(Builtin::U8)), 4),
+            ),
+            ("future", Type::Future(None)),
+            ("stream", Type::Stream(None)),
+            (
+                "future<stream<map<string, u32>>>",
+                Type::Future(Some(Box::new(Type::Stream(Some(Box::new(Type::Map {
+                    key: Builtin::String,
+                    value: Box::new(Type::Builtin(Builtin::U32)),
+                })))))),
+            ),
+        ] {
+            let db = Compiler::default();
+            let path = FilePath::new(&db, "types.wit".into());
+            let src = format!("interface i {{ type t = {ty}; }}");
+            let file = SourceFile::new(&db, path, src.into());
+            let ws = Workspace::new(&db, OrdMap::unit(path, file));
+            let pkg = crate::queries::workspace_packages(&db, ws)[0];
+            let lowered = lower_package(&db, ws, pkg);
+            assert!(crate::diagnostics::check_all(&db, ws).is_empty());
+            let item = &lowered.interfaces.values().next().unwrap().items[0];
+            let hir::InterfaceItem::Type(hir::TypeDefinition::TypeAlias(alias)) = item else {
+                panic!("expected type alias");
+            };
+            assert_eq!(alias.ty, expected, "{ty}");
+        }
+    }
+
+    #[test]
+    fn unknown_names_in_future_stream_and_map_payloads_are_diagnosed() {
+        for ty in [
+            "future<missing>",
+            "stream<missing>",
+            "map<string, missing>",
+            "future<stream<map<u8, missing>>>",
+        ] {
+            let db = Compiler::default();
+            let path = FilePath::new(&db, "types.wit".into());
+            let src = format!("interface i {{ type t = {ty}; }}");
+            let file = SourceFile::new(&db, path, src.into());
+            let ws = Workspace::new(&db, OrdMap::unit(path, file));
+            let diagnostics = crate::diagnostics::check_all(&db, ws);
+            let [crate::diagnostics::Diagnostic::UnknownName(error)] = diagnostics.as_slice()
+            else {
+                panic!("{ty}: {diagnostics:?}");
+            };
+            assert_eq!(error.name, "missing");
+        }
     }
 
     #[test]

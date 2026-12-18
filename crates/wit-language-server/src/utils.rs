@@ -38,11 +38,11 @@ impl<'a> Positions<'a> {
     }
 
     pub fn offset_to_lsp(&self, offset: usize) -> Position {
-        let row = self
-            .lines
-            .line_index(offset)
-            .expect("source offset within document");
-        let start = self.lines.line_start(row).unwrap();
+        let starts = self.lines.editor_line_starts();
+        let row = starts
+            .binary_search(&offset)
+            .unwrap_or_else(|next| next - 1);
+        let start = starts[row];
         let prefix = &self.src[start..offset];
         let prefix = prefix.strip_suffix('\r').unwrap_or(prefix);
         Position::new(
@@ -52,21 +52,27 @@ impl<'a> Positions<'a> {
     }
 
     pub fn to_point(&self, position: Position) -> Result<tree_sitter::Point, Error> {
+        let offset = self.to_offset(position)?;
+        Ok(self.lines.point(offset).unwrap())
+    }
+
+    fn to_offset(&self, position: Position) -> Result<usize, Error> {
         let row = position.line as usize;
-        if row > self.lines.line_index(self.src.len()).unwrap() {
+        let starts = self.lines.editor_line_starts();
+        let Some(&start) = starts.get(row) else {
             return Err(Error::invalid_params(
                 "Position line is outside the document",
             ));
-        }
-        let range = self.lines.line_range(row).unwrap();
-        let line = &self.src[range];
+        };
+        let end = starts.get(row + 1).copied().unwrap_or(self.src.len());
+        let line = &self.src[start..end];
         let line = line.strip_suffix('\n').unwrap_or(line);
         let line = line.strip_suffix('\r').unwrap_or(line);
         let target = position.character as usize;
         let mut units = 0;
         for (column, ch) in line.char_indices() {
             if units == target {
-                return Ok(tree_sitter::Point { row, column });
+                return Ok(start + column);
             }
             units += ch.len_utf16();
             if units > target {
@@ -76,25 +82,20 @@ impl<'a> Positions<'a> {
             }
         }
         // LSP positions beyond the line's length refer to the end of the line.
-        Ok(tree_sitter::Point {
-            row,
-            column: line.len(),
-        })
+        Ok(start + line.len())
     }
 
     pub fn to_range(&self, range: Range) -> Result<tree_sitter::Range, Error> {
-        let start_point = self.to_point(range.start)?;
-        let end_point = self.to_point(range.end)?;
-        let start_byte = self.lines.offset_for_point(start_point).unwrap();
-        let end_byte = self.lines.offset_for_point(end_point).unwrap();
+        let start_byte = self.to_offset(range.start)?;
+        let end_byte = self.to_offset(range.end)?;
         if start_byte > end_byte {
             return Err(Error::invalid_params("Range ends before it starts"));
         }
         Ok(tree_sitter::Range {
             start_byte,
             end_byte,
-            start_point,
-            end_point,
+            start_point: self.lines.point(start_byte).unwrap(),
+            end_point: self.lines.point(end_byte).unwrap(),
         })
     }
 }
@@ -127,7 +128,7 @@ mod tests {
 
     #[test]
     fn utf16_positions_round_trip() {
-        for newline in ["\n", "\r\n"] {
+        for newline in ["\n", "\r\n", "\r"] {
             let src = format!("aé😀z{newline}β{newline}");
             let positions = Positions::for_text(&src);
             for (offset, line, character) in [
@@ -154,6 +155,16 @@ mod tests {
                     .is_err()
             );
         }
+    }
+
+    #[test]
+    fn mixed_line_endings_use_lf_only_for_parser_points() {
+        let positions = Positions::for_text("a\rb\r\n😀\rc\n");
+        let range = Range::new(Position::new(1, 0), Position::new(3, 1));
+        let parsed = positions.to_range(range).unwrap();
+        assert_eq!(parsed.start_point, tree_sitter::Point::new(0, 2));
+        assert_eq!(parsed.end_point, tree_sitter::Point::new(1, 6));
+        assert_eq!(positions.to_lsp(parsed), range);
     }
 
     #[test]

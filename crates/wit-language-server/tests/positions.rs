@@ -385,3 +385,98 @@ async fn hover_defaults_to_plain_text_and_handles_missing_targets() {
         }
     }
 }
+
+#[tokio::test]
+async fn ranged_changes_use_sequential_utf16_positions_and_commit_atomically() {
+    let (mut server, _socket) = wit_language_server::service();
+    initialize(&mut server).await;
+    let uri = "file:///edits.wit";
+    let src = "interface i { /* é😀 */ type t = u32; }";
+    open(&mut server, uri, src).await;
+    assert_eq!(diagnostics(&mut server, uri).await, json!([]));
+
+    let first = src.replace("/* é😀 */", "\r\n/* 😀 */");
+    let broken = first.replace("u32", "missing");
+    notify(
+        &mut server,
+        "textDocument/didChange",
+        json!({
+            "textDocument": {"uri": uri, "version": 2},
+            "contentChanges": [
+                {"range": range(src, "/* é😀 */"), "text": "\r\n/* 😀 */"},
+                {"range": range(&first, "u32"), "text": "missing"}
+            ]
+        }),
+    )
+    .await;
+    let errors = diagnostics(&mut server, uri).await;
+    assert_eq!(errors.as_array().unwrap().len(), 1, "{errors}");
+    assert_eq!(errors[0]["code"], "E004");
+    assert_eq!(errors[0]["range"], range(&broken, "missing"));
+
+    // The second edit splits the emoji. The first edit must not be committed,
+    // and later deltas cannot safely be applied to this old buffer.
+    let fix = json!({"range": range(&broken, "missing"), "text": "u32"});
+    let split = json!({"line": 1, "character": 4});
+    notify(
+        &mut server,
+        "textDocument/didChange",
+        json!({
+            "textDocument": {"uri": uri, "version": 3},
+            "contentChanges": [fix, {"range": {"start": split, "end": split}, "text": "!"}]
+        }),
+    )
+    .await;
+    assert_eq!(diagnostics(&mut server, uri).await, errors);
+    notify(
+        &mut server,
+        "textDocument/didChange",
+        json!({
+            "textDocument": {"uri": uri, "version": 4}, "contentChanges": [fix]
+        }),
+    )
+    .await;
+    assert_eq!(diagnostics(&mut server, uri).await, errors);
+    notify(
+        &mut server,
+        "textDocument/didChange",
+        json!({
+            "textDocument": {"uri": uri, "version": 5},
+            "contentChanges": [{"text": broken}, fix]
+        }),
+    )
+    .await;
+    assert_eq!(diagnostics(&mut server, uri).await, json!([]));
+}
+
+#[tokio::test]
+async fn incremental_edits_on_cr_only_lines() {
+    let (mut server, _socket) = wit_language_server::service();
+    initialize(&mut server).await;
+    let uri = "file:///cr.wit";
+    open(&mut server, uri, "interface i {\rtype t = u32;\r}").await;
+    assert_eq!(diagnostics(&mut server, uri).await, json!([]));
+    let ty = json!({"start":{"line":1, "character":9}, "end":{"line":1,"character":12}});
+    notify(
+        &mut server,
+        "textDocument/didChange",
+        json!({
+            "textDocument": {"uri": uri, "version": 2},
+            "contentChanges": [{"range":ty, "text":"bad"}]
+        }),
+    )
+    .await;
+    let errors = diagnostics(&mut server, uri).await;
+    assert_eq!(errors[0]["code"], "E004");
+    assert_eq!(errors[0]["range"], ty);
+    notify(
+        &mut server,
+        "textDocument/didChange",
+        json!({
+            "textDocument": {"uri": uri, "version": 3},
+            "contentChanges": [{"range":ty, "text":"u32"}]
+        }),
+    )
+    .await;
+    assert_eq!(diagnostics(&mut server, uri).await, json!([]));
+}

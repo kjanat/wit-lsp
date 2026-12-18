@@ -65,7 +65,7 @@ pub fn file_items(db: &dyn Db, file: SourceFile) -> Vector<TopLevelItemMetadata>
 
     let source_file = ast.source_file(db);
 
-    for node in source_file.iter_top_level_items() {
+    for node in source_file.iter_package_items() {
         if let Some(item) = lower_top_level_item(&mut ctx, node) {
             push_item(ctx.db, &mut items, item);
         }
@@ -78,7 +78,7 @@ pub fn file_items(db: &dyn Db, file: SourceFile) -> Vector<TopLevelItemMetadata>
 
 fn lower_top_level_item(
     ctx: &mut Context<'_>,
-    node: ast::TopLevelItem<'_>,
+    node: ast::PackageItems<'_>,
 ) -> Option<TopLevelItemMetadata> {
     if let Some(node) = node.interface_item() {
         let item = interface_metadata(ctx, node)?;
@@ -138,7 +138,7 @@ fn interface_metadata(
 ) -> Option<InterfaceMetadata> {
     let name = node.identifier(ctx.src)?;
     let name = Ident::new(ctx.db, name.into());
-    let items = interface_body_items(ctx, node.body()?);
+    let items = interface_body_items(ctx, node.iter_bodies().next()?);
     Some(InterfaceMetadata::new(
         ctx.db,
         name,
@@ -150,10 +150,10 @@ fn interface_metadata(
 
 fn interface_body_items(
     ctx: &mut Context<'_>,
-    body: ast::InterfaceBody<'_>,
+    body: ast::Body<'_>,
 ) -> Vector<InterfaceItemMetadata> {
     let mut items = HashMap::new();
-    for child in body.iter_interface_items() {
+    for child in body.syntax().named_children(&mut body.syntax().walk()) {
         if let Some(item) = interface_item_metadata(ctx, child) {
             push_item(ctx.db, &mut items, item);
         }
@@ -168,7 +168,7 @@ fn inline_interface_metadata(
     name: Option<Ident>,
     external: Option<ast::ExternType<'_>>,
 ) -> Option<InlineInterfaceMetadata> {
-    let body = external?.interface_body()?;
+    let body = external?.body()?;
     let items = interface_body_items(ctx, body);
     Some(InlineInterfaceMetadata::new(
         ctx.db,
@@ -190,16 +190,10 @@ fn world_metadata(ctx: &mut Context<'_>, node: ast::WorldItem<'_>) -> Option<Wor
     let mut exports = Vector::new();
     let mut named_exports: HashMap<Ident, ExportMetadata> = HashMap::new();
 
-    for child in node.body()?.iter_world_items() {
-        if let Some(item) = child
-            .typedef_item_opt()
-            .and_then(|n| typedef_metadata(ctx, n))
-        {
+    for child in node.iter_bodies().next()?.iter_world_definitions() {
+        if let Some(item) = child.typedef_item().and_then(|n| typedef_metadata(ctx, n)) {
             push_item(ctx.db, &mut definitions, item);
-        } else if let Some(item) = child
-            .export_item_opt()
-            .and_then(|n| export_metadata(ctx, n))
-        {
+        } else if let Some(item) = child.export_item().and_then(|n| export_metadata(ctx, n)) {
             push_with_optional_name(
                 ctx.db,
                 &mut exports,
@@ -207,10 +201,7 @@ fn world_metadata(ctx: &mut Context<'_>, node: ast::WorldItem<'_>) -> Option<Wor
                 item,
                 item.name(ctx.db),
             );
-        } else if let Some(item) = child
-            .import_item_opt()
-            .and_then(|n| import_metadata(ctx, n))
-        {
+        } else if let Some(item) = child.import_item().and_then(|n| import_metadata(ctx, n)) {
             push_with_optional_name(
                 ctx.db,
                 &mut imports,
@@ -267,7 +258,7 @@ fn push_with_optional_name<T>(
 fn export_metadata(ctx: &mut Context, node: ast::ExportItem<'_>) -> Option<ExportMetadata> {
     let ident = node.name_opt().map(|n| Ident::from_ast(ctx.db, n, ctx.src));
 
-    let inline = inline_interface_metadata(ctx, ident, node.extern_type());
+    let inline = inline_interface_metadata(ctx, ident, node.iter_extern_types().next());
 
     Some(ExportMetadata::new(
         ctx.db,
@@ -281,7 +272,7 @@ fn export_metadata(ctx: &mut Context, node: ast::ExportItem<'_>) -> Option<Expor
 fn import_metadata(ctx: &mut Context, node: ast::ImportItem<'_>) -> Option<ImportMetadata> {
     let ident = node.name_opt().map(|n| Ident::from_ast(ctx.db, n, ctx.src));
 
-    let inline = inline_interface_metadata(ctx, ident, node.extern_type());
+    let inline = inline_interface_metadata(ctx, ident, node.iter_extern_types().next());
 
     Some(ImportMetadata::new(
         ctx.db,
@@ -294,11 +285,11 @@ fn import_metadata(ctx: &mut Context, node: ast::ImportItem<'_>) -> Option<Impor
 
 fn interface_item_metadata(
     ctx: &mut Context<'_>,
-    node: ast::InterfaceItems<'_>,
+    node: tree_sitter::Node<'_>,
 ) -> Option<InterfaceItemMetadata> {
-    if let Some(func) = node.func_opt() {
+    if let Some(func) = ast::FuncItem::cast(node) {
         simple_item_metadata(ctx, func, FuncItemMetadata::new).map(InterfaceItemMetadata::Func)
-    } else if let Some(typedef) = node.typedef_opt() {
+    } else if let Some(typedef) = ast::TypedefItem::cast(node) {
         typedef_metadata(ctx, typedef).map(InterfaceItemMetadata::Type)
     } else {
         None
@@ -329,7 +320,7 @@ fn typedef_metadata(
 fn enum_metadata(ctx: &mut Context<'_>, node: ast::EnumItems<'_>) -> Option<EnumMetadata> {
     let name = node.identifier(ctx.src)?;
     let cases = node
-        .enum_body()?
+        .body()?
         .iter_enum_cases()
         .filter_map(|case| simple_item_metadata(ctx, case, EnumCaseMetadata::new))
         .collect();
@@ -427,13 +418,16 @@ fn resource_metadata(
     let mut all_methods: HashMap<Ident, AnyMethod> = HashMap::new();
 
     for method in node
-        .resource_body_opt()
+        .body_opt()
         .into_iter()
         .flat_map(|body| body.iter_resource_methods())
     {
-        if let Some(c) = method.resource_constructor() {
-            let c =
-                ConstructorMetadata::new(ctx.db, ctx.file, ConstructorPtr::for_node(ctx.path, c));
+        if method.is_constructor() {
+            let c = ConstructorMetadata::new(
+                ctx.db,
+                ctx.file,
+                ConstructorPtr::for_node(ctx.path, method),
+            );
 
             if let Some(previous_constructor) = &constructor {
                 let diag = MultipleConstructors {
@@ -444,11 +438,11 @@ fn resource_metadata(
             } else {
                 constructor = Some(c);
             }
-        } else if let Some(method) = method.func_item() {
+        } else if let Some(method) = method.iter_func_items().next() {
             if let Some(item) = simple_item_metadata(ctx, method, MethodMetadata::new) {
                 push_item(ctx.db, &mut all_methods, AnyMethod::Method(item));
             }
-        } else if let Some(method) = method.static_resource_method()
+        } else if method.name_opt().is_some()
             && let Some(item) = simple_item_metadata(ctx, method, StaticMethodMetadata::new)
         {
             push_item(ctx.db, &mut all_methods, AnyMethod::Static(item));
@@ -500,6 +494,9 @@ where
     K::Ast<'tree>: AstNode<'tree> + crate::ast::HasIdent + Copy,
 {
     let name = node.identifier(ctx.src)?;
+    if name.is_empty() {
+        return None;
+    }
 
     Some(constructor(
         ctx.db,

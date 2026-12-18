@@ -21,8 +21,8 @@ pub fn folding_range(db: &dyn Db, ast: Ast) -> Vector<FoldingRange> {
 fn folding_range_impl(root: Node<'_>, src: &str) -> Vector<FoldingRange> {
     let positions = Positions::for_text(src);
     let mut cursor = QueryCursor::new();
-    let language = tree_sitter_wit::language();
-    let query = tree_sitter::Query::new(&language, tree_sitter_wit::FOLDING_QUERY)
+    let language = tree_sitter_wit::LANGUAGE.into();
+    let query = tree_sitter::Query::new(&language, include_str!("folding.scm"))
         .expect("The query was invalid");
 
     let capture_names = query.capture_names();

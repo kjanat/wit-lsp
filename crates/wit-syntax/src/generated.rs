@@ -2,24 +2,26 @@
 /// Keywords used by the WIT language.
 pub const KEYWORDS: &[&str] = &[
     "as",
+    "async",
     "bool",
     "borrow",
     "char",
     "constructor",
+    "deprecated",
     "enum",
     "export",
     "f32",
     "f64",
+    "feature",
     "flags",
-    "float32",
-    "float64",
     "func",
+    "future",
     "import",
     "include",
     "interface",
     "list",
+    "map",
     "option",
-    "own",
     "package",
     "record",
     "resource",
@@ -28,7 +30,9 @@ pub const KEYWORDS: &[&str] = &[
     "s32",
     "s64",
     "s8",
+    "since",
     "static",
+    "stream",
     "string",
     "tuple",
     "type",
@@ -36,21 +40,24 @@ pub const KEYWORDS: &[&str] = &[
     "u32",
     "u64",
     "u8",
+    "unstable",
     "use",
     "variant",
+    "version",
     "with",
     "world",
 ];
 /// Symbols and punctuation used by the WIT language.
 pub const PUNCTUATION: &[&str] = &[
-    " ",
     "(",
     ")",
+    "*/",
     ",",
     "->",
     ".",
     "/",
-    "///",
+    "/*",
+    "//",
     ":",
     ";",
     "<",
@@ -58,149 +65,346 @@ pub const PUNCTUATION: &[&str] = &[
     ">",
     "@",
     "_",
+    "external-id",
     "{",
     "}",
 ];
-///The `attribute` node.
+///The `gate_item` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct Attribute<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> Attribute<'tree> {
-    pub fn doc_comment(self) -> Option<DocComment<'tree>> {
-        super::children(self.0)
-            .filter_map(<DocComment as super::AstNode<'_>>::cast)
-            .next()
+pub struct GateItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> GateItem<'tree> {
+    pub fn deprecated_gate(self) -> Option<DeprecatedGate<'tree>> {
+        <DeprecatedGate as super::AstNode>::cast(self.0)
+    }
+    pub fn since_gate(self) -> Option<SinceGate<'tree>> {
+        <SinceGate as super::AstNode>::cast(self.0)
+    }
+    pub fn unstable_gate(self) -> Option<UnstableGate<'tree>> {
+        <UnstableGate as super::AstNode>::cast(self.0)
     }
 }
-impl<'tree> super::AstNode<'tree> for Attribute<'tree> {
-    const NAME: &'static str = "attribute";
+impl<'tree> super::AstNode<'tree> for GateItem<'tree> {
+    const NAME: &'static str = "gate_item";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
     where
         Self: Sized,
     {
-        if node.kind() == Self::NAME { Some(Attribute(node)) } else { None }
+        if <DeprecatedGate as super::AstNode>::cast(node).is_some()
+            || <SinceGate as super::AstNode>::cast(node).is_some()
+            || <UnstableGate as super::AstNode>::cast(node).is_some()
+        {
+            Some(GateItem(node))
+        } else {
+            None
+        }
     }
     fn syntax(&self) -> tree_sitter::Node<'tree> {
         self.0
     }
 }
-///The `borrowed_handle` node.
+///The `package_items` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct BorrowedHandle<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> BorrowedHandle<'tree> {
-    pub fn id(self) -> Option<Id<'tree>> {
-        super::children(self.0).filter_map(<Id as super::AstNode<'_>>::cast).next()
+pub struct PackageItems<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> PackageItems<'tree> {
+    pub fn interface_item(self) -> Option<InterfaceItem<'tree>> {
+        <InterfaceItem as super::AstNode>::cast(self.0)
+    }
+    pub fn toplevel_use_item(self) -> Option<ToplevelUseItem<'tree>> {
+        <ToplevelUseItem as super::AstNode>::cast(self.0)
+    }
+    pub fn world_item(self) -> Option<WorldItem<'tree>> {
+        <WorldItem as super::AstNode>::cast(self.0)
     }
 }
-impl<'tree> super::AstNode<'tree> for BorrowedHandle<'tree> {
-    const NAME: &'static str = "borrowed_handle";
+impl<'tree> super::AstNode<'tree> for PackageItems<'tree> {
+    const NAME: &'static str = "package_items";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
     where
         Self: Sized,
     {
-        if node.kind() == Self::NAME { Some(BorrowedHandle(node)) } else { None }
+        if <InterfaceItem as super::AstNode>::cast(node).is_some()
+            || <ToplevelUseItem as super::AstNode>::cast(node).is_some()
+            || <WorldItem as super::AstNode>::cast(node).is_some()
+        {
+            Some(PackageItems(node))
+        } else {
+            None
+        }
     }
     fn syntax(&self) -> tree_sitter::Node<'tree> {
         self.0
     }
 }
-///The `builtin` node.
+///The `statement` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct Builtin<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> Builtin<'tree> {}
-impl<'tree> super::AstNode<'tree> for Builtin<'tree> {
-    const NAME: &'static str = "builtin";
+pub struct Statement<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> Statement<'tree> {
+    pub fn nested_package_definition(self) -> Option<NestedPackageDefinition<'tree>> {
+        <NestedPackageDefinition as super::AstNode>::cast(self.0)
+    }
+    pub fn package_decl(self) -> Option<PackageDecl<'tree>> {
+        <PackageDecl as super::AstNode>::cast(self.0)
+    }
+    pub fn package_items(self) -> Option<PackageItems<'tree>> {
+        <PackageItems as super::AstNode>::cast(self.0)
+    }
+}
+impl<'tree> super::AstNode<'tree> for Statement<'tree> {
+    const NAME: &'static str = "statement";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
     where
         Self: Sized,
     {
-        if node.kind() == Self::NAME { Some(Builtin(node)) } else { None }
+        if <NestedPackageDefinition as super::AstNode>::cast(node).is_some()
+            || <PackageDecl as super::AstNode>::cast(node).is_some()
+            || <PackageItems as super::AstNode>::cast(node).is_some()
+        {
+            Some(Statement(node))
+        } else {
+            None
+        }
     }
     fn syntax(&self) -> tree_sitter::Node<'tree> {
         self.0
     }
 }
-///The `doc_comment` node.
+///The `typedef_item` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct DocComment<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> DocComment<'tree> {
-    pub fn docs(self) -> Option<Docs<'tree>> {
-        super::children(self.0).filter_map(<Docs as super::AstNode<'_>>::cast).next()
+pub struct TypedefItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> TypedefItem<'tree> {
+    pub fn enum_items(self) -> Option<EnumItems<'tree>> {
+        <EnumItems as super::AstNode>::cast(self.0)
+    }
+    pub fn flags_items(self) -> Option<FlagsItems<'tree>> {
+        <FlagsItems as super::AstNode>::cast(self.0)
+    }
+    pub fn record_item(self) -> Option<RecordItem<'tree>> {
+        <RecordItem as super::AstNode>::cast(self.0)
+    }
+    pub fn resource_item(self) -> Option<ResourceItem<'tree>> {
+        <ResourceItem as super::AstNode>::cast(self.0)
+    }
+    pub fn type_item(self) -> Option<TypeItem<'tree>> {
+        <TypeItem as super::AstNode>::cast(self.0)
+    }
+    pub fn variant_items(self) -> Option<VariantItems<'tree>> {
+        <VariantItems as super::AstNode>::cast(self.0)
     }
 }
-impl<'tree> super::AstNode<'tree> for DocComment<'tree> {
-    const NAME: &'static str = "doc_comment";
+impl<'tree> super::AstNode<'tree> for TypedefItem<'tree> {
+    const NAME: &'static str = "typedef_item";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
     where
         Self: Sized,
     {
-        if node.kind() == Self::NAME { Some(DocComment(node)) } else { None }
+        if <EnumItems as super::AstNode>::cast(node).is_some()
+            || <FlagsItems as super::AstNode>::cast(node).is_some()
+            || <RecordItem as super::AstNode>::cast(node).is_some()
+            || <ResourceItem as super::AstNode>::cast(node).is_some()
+            || <TypeItem as super::AstNode>::cast(node).is_some()
+            || <VariantItems as super::AstNode>::cast(node).is_some()
+        {
+            Some(TypedefItem(node))
+        } else {
+            None
+        }
     }
     fn syntax(&self) -> tree_sitter::Node<'tree> {
         self.0
     }
 }
-///The `enum_body` node.
+///The `world_definition` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct EnumBody<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> EnumBody<'tree> {
+pub struct WorldDefinition<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> WorldDefinition<'tree> {
+    pub fn export_item(self) -> Option<ExportItem<'tree>> {
+        <ExportItem as super::AstNode>::cast(self.0)
+    }
+    pub fn import_item(self) -> Option<ImportItem<'tree>> {
+        <ImportItem as super::AstNode>::cast(self.0)
+    }
+    pub fn include_item(self) -> Option<IncludeItem<'tree>> {
+        <IncludeItem as super::AstNode>::cast(self.0)
+    }
+    pub fn typedef_item(self) -> Option<TypedefItem<'tree>> {
+        <TypedefItem as super::AstNode>::cast(self.0)
+    }
+    pub fn use_item(self) -> Option<UseItem<'tree>> {
+        <UseItem as super::AstNode>::cast(self.0)
+    }
+}
+impl<'tree> super::AstNode<'tree> for WorldDefinition<'tree> {
+    const NAME: &'static str = "world_definition";
+    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        if <ExportItem as super::AstNode>::cast(node).is_some()
+            || <ImportItem as super::AstNode>::cast(node).is_some()
+            || <IncludeItem as super::AstNode>::cast(node).is_some()
+            || <TypedefItem as super::AstNode>::cast(node).is_some()
+            || <UseItem as super::AstNode>::cast(node).is_some()
+        {
+            Some(WorldDefinition(node))
+        } else {
+            None
+        }
+    }
+    fn syntax(&self) -> tree_sitter::Node<'tree> {
+        self.0
+    }
+}
+///The `alias_item` node.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct AliasItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> AliasItem<'tree> {
+    pub fn alias(&self) -> Option<Id<'tree>> {
+        self.0.child_by_field_name("alias").and_then(<Id as super::AstNode>::cast)
+    }
+    pub fn path(&self) -> Option<Id<'tree>> {
+        self.0.child_by_field_name("path").and_then(<Id as super::AstNode>::cast)
+    }
+}
+impl<'tree> super::AstNode<'tree> for AliasItem<'tree> {
+    const NAME: &'static str = "alias_item";
+    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        if node.kind() == Self::NAME { Some(AliasItem(node)) } else { None }
+    }
+    fn syntax(&self) -> tree_sitter::Node<'tree> {
+        self.0
+    }
+}
+///The `block_comment` node.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct BlockComment<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> BlockComment<'tree> {
+    pub fn doc_opt(&self) -> Option<DocComment<'tree>> {
+        self.0.child_by_field_name("doc").and_then(<DocComment as super::AstNode>::cast)
+    }
+}
+impl<'tree> super::AstNode<'tree> for BlockComment<'tree> {
+    const NAME: &'static str = "block_comment";
+    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        if node.kind() == Self::NAME { Some(BlockComment(node)) } else { None }
+    }
+    fn syntax(&self) -> tree_sitter::Node<'tree> {
+        self.0
+    }
+}
+///The `body` node.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Body<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> Body<'tree> {
     pub fn iter_enum_cases(self) -> impl Iterator<Item = EnumCase<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("enum_cases", &mut cursor)
-            .filter_map(<EnumCase as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
+        super::children(self.0).filter_map(<EnumCase as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_external_ids(self) -> impl Iterator<Item = ExternalId<'tree>> {
+        super::children(self.0).filter_map(<ExternalId as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_flags_fields(self) -> impl Iterator<Item = FlagsField<'tree>> {
+        super::children(self.0).filter_map(<FlagsField as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_func_items(self) -> impl Iterator<Item = FuncItem<'tree>> {
+        super::children(self.0).filter_map(<FuncItem as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_gate_items(self) -> impl Iterator<Item = GateItem<'tree>> {
+        super::children(self.0).filter_map(<GateItem as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_record_fields(self) -> impl Iterator<Item = RecordField<'tree>> {
+        super::children(self.0).filter_map(<RecordField as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_resource_methods(self) -> impl Iterator<Item = ResourceMethod<'tree>> {
+        super::children(self.0).filter_map(<ResourceMethod as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_variant_cases(self) -> impl Iterator<Item = VariantCase<'tree>> {
+        super::children(self.0).filter_map(<VariantCase as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_world_definitions(self) -> impl Iterator<Item = WorldDefinition<'tree>> {
+        super::children(self.0).filter_map(<WorldDefinition as super::AstNode<'_>>::cast)
     }
 }
-impl<'tree> super::AstNode<'tree> for EnumBody<'tree> {
-    const NAME: &'static str = "enum_body";
+impl<'tree> super::AstNode<'tree> for Body<'tree> {
+    const NAME: &'static str = "body";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
     where
         Self: Sized,
     {
-        if node.kind() == Self::NAME { Some(EnumBody(node)) } else { None }
+        if node.kind() == Self::NAME { Some(Body(node)) } else { None }
     }
     fn syntax(&self) -> tree_sitter::Node<'tree> {
         self.0
     }
 }
-///The `enum_case` node.
+///The `decl_head` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct EnumCase<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> EnumCase<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
+pub struct DeclHead<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> DeclHead<'tree> {
+    pub fn iter_ids(self) -> impl Iterator<Item = Id<'tree>> {
+        super::children(self.0).filter_map(<Id as super::AstNode<'_>>::cast)
     }
-    pub fn name(&self) -> Option<Id<'tree>> {
-        self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
+    pub fn iter_versions(self) -> impl Iterator<Item = Version<'tree>> {
+        super::children(self.0).filter_map(<Version as super::AstNode<'_>>::cast)
     }
 }
-impl super::HasIdent for EnumCase<'_> {
-    fn identifier(self, src: &str) -> Option<&str> {
-        let node = self.name()?;
-        let raw = node.0.utf8_text(src.as_bytes()).unwrap();
-        Some(crate::ident(raw))
-    }
-}
-impl<'tree> super::HasAttr<'tree> for EnumCase<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
-    }
-}
-impl<'tree> super::AstNode<'tree> for EnumCase<'tree> {
-    const NAME: &'static str = "enum_case";
+impl<'tree> super::AstNode<'tree> for DeclHead<'tree> {
+    const NAME: &'static str = "decl_head";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
     where
         Self: Sized,
     {
-        if node.kind() == Self::NAME { Some(EnumCase(node)) } else { None }
+        if node.kind() == Self::NAME { Some(DeclHead(node)) } else { None }
+    }
+    fn syntax(&self) -> tree_sitter::Node<'tree> {
+        self.0
+    }
+}
+///The `definitions` node.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Definitions<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> Definitions<'tree> {
+    pub fn iter_include_names_items(
+        self,
+    ) -> impl Iterator<Item = IncludeNamesItem<'tree>> {
+        super::children(self.0)
+            .filter_map(<IncludeNamesItem as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_use_names_items(self) -> impl Iterator<Item = UseNamesItem<'tree>> {
+        super::children(self.0).filter_map(<UseNamesItem as super::AstNode<'_>>::cast)
+    }
+}
+impl<'tree> super::AstNode<'tree> for Definitions<'tree> {
+    const NAME: &'static str = "definitions";
+    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        if node.kind() == Self::NAME { Some(Definitions(node)) } else { None }
+    }
+    fn syntax(&self) -> tree_sitter::Node<'tree> {
+        self.0
+    }
+}
+///The `deprecated_gate` node.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct DeprecatedGate<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> DeprecatedGate<'tree> {
+    pub fn version(self) -> Option<Version<'tree>> {
+        super::children(self.0).filter_map(<Version as super::AstNode<'_>>::cast).next()
+    }
+}
+impl<'tree> super::AstNode<'tree> for DeprecatedGate<'tree> {
+    const NAME: &'static str = "deprecated_gate";
+    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        if node.kind() == Self::NAME { Some(DeprecatedGate(node)) } else { None }
     }
     fn syntax(&self) -> tree_sitter::Node<'tree> {
         self.0
@@ -208,22 +412,13 @@ impl<'tree> super::AstNode<'tree> for EnumCase<'tree> {
 }
 ///The `enum_items` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct EnumItems<'tree>(tree_sitter::Node<'tree>);
+pub struct EnumItems<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> EnumItems<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
     pub fn name(&self) -> Option<Id<'tree>> {
         self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
     }
-    pub fn enum_body(self) -> Option<EnumBody<'tree>> {
-        super::children(self.0).filter_map(<EnumBody as super::AstNode<'_>>::cast).next()
+    pub fn body(self) -> Option<Body<'tree>> {
+        super::children(self.0).filter_map(<Body as super::AstNode<'_>>::cast).next()
     }
 }
 impl super::HasIdent for EnumItems<'_> {
@@ -231,11 +426,6 @@ impl super::HasIdent for EnumItems<'_> {
         let node = self.name()?;
         let raw = node.0.utf8_text(src.as_bytes()).unwrap();
         Some(crate::ident(raw))
-    }
-}
-impl<'tree> super::HasAttr<'tree> for EnumItems<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
     }
 }
 impl<'tree> super::AstNode<'tree> for EnumItems<'tree> {
@@ -252,18 +442,19 @@ impl<'tree> super::AstNode<'tree> for EnumItems<'tree> {
 }
 ///The `export_item` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct ExportItem<'tree>(tree_sitter::Node<'tree>);
+pub struct ExportItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> ExportItem<'tree> {
     pub fn name_opt(&self) -> Option<Id<'tree>> {
         self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
     }
-    pub fn extern_type(self) -> Option<ExternType<'tree>> {
-        super::children(self.0)
-            .filter_map(<ExternType as super::AstNode<'_>>::cast)
-            .next()
+    pub fn iter_extern_types(self) -> impl Iterator<Item = ExternType<'tree>> {
+        super::children(self.0).filter_map(<ExternType as super::AstNode<'_>>::cast)
     }
-    pub fn use_path(self) -> Option<UsePath<'tree>> {
-        super::children(self.0).filter_map(<UsePath as super::AstNode<'_>>::cast).next()
+    pub fn iter_external_ids(self) -> impl Iterator<Item = ExternalId<'tree>> {
+        super::children(self.0).filter_map(<ExternalId as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_use_paths(self) -> impl Iterator<Item = UsePath<'tree>> {
+        super::children(self.0).filter_map(<UsePath as super::AstNode<'_>>::cast)
     }
 }
 impl<'tree> super::AstNode<'tree> for ExportItem<'tree> {
@@ -280,15 +471,16 @@ impl<'tree> super::AstNode<'tree> for ExportItem<'tree> {
 }
 ///The `extern_type` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct ExternType<'tree>(tree_sitter::Node<'tree>);
+pub struct ExternType<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> ExternType<'tree> {
+    pub fn body(self) -> Option<Body<'tree>> {
+        super::children(self.0).filter_map(<Body as super::AstNode<'_>>::cast).next()
+    }
     pub fn func_type(self) -> Option<FuncType<'tree>> {
         super::children(self.0).filter_map(<FuncType as super::AstNode<'_>>::cast).next()
     }
-    pub fn interface_body(self) -> Option<InterfaceBody<'tree>> {
-        super::children(self.0)
-            .filter_map(<InterfaceBody as super::AstNode<'_>>::cast)
-            .next()
+    pub fn use_path(self) -> Option<UsePath<'tree>> {
+        super::children(self.0).filter_map(<UsePath as super::AstNode<'_>>::cast).next()
     }
 }
 impl<'tree> super::AstNode<'tree> for ExternType<'tree> {
@@ -303,68 +495,23 @@ impl<'tree> super::AstNode<'tree> for ExternType<'tree> {
         self.0
     }
 }
-///The `flags_body` node.
+///The `external_id` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct FlagsBody<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> FlagsBody<'tree> {
-    pub fn iter_flags_fields(self) -> impl Iterator<Item = FlagsCase<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("flags_fields", &mut cursor)
-            .filter_map(<FlagsCase as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-}
-impl<'tree> super::AstNode<'tree> for FlagsBody<'tree> {
-    const NAME: &'static str = "flags_body";
-    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
-    where
-        Self: Sized,
-    {
-        if node.kind() == Self::NAME { Some(FlagsBody(node)) } else { None }
-    }
-    fn syntax(&self) -> tree_sitter::Node<'tree> {
+pub struct ExternalId<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> ExternalId<'tree> {
+    pub fn id(&self) -> Option<StringLiteral<'tree>> {
         self.0
+            .child_by_field_name("id")
+            .and_then(<StringLiteral as super::AstNode>::cast)
     }
 }
-///The `flags_case` node.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub struct FlagsCase<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> FlagsCase<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-    pub fn name(&self) -> Option<Id<'tree>> {
-        self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
-    }
-}
-impl super::HasIdent for FlagsCase<'_> {
-    fn identifier(self, src: &str) -> Option<&str> {
-        let node = self.name()?;
-        let raw = node.0.utf8_text(src.as_bytes()).unwrap();
-        Some(crate::ident(raw))
-    }
-}
-impl<'tree> super::HasAttr<'tree> for FlagsCase<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
-    }
-}
-impl<'tree> super::AstNode<'tree> for FlagsCase<'tree> {
-    const NAME: &'static str = "flags_case";
+impl<'tree> super::AstNode<'tree> for ExternalId<'tree> {
+    const NAME: &'static str = "external_id";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
     where
         Self: Sized,
     {
-        if node.kind() == Self::NAME { Some(FlagsCase(node)) } else { None }
+        if node.kind() == Self::NAME { Some(ExternalId(node)) } else { None }
     }
     fn syntax(&self) -> tree_sitter::Node<'tree> {
         self.0
@@ -372,22 +519,13 @@ impl<'tree> super::AstNode<'tree> for FlagsCase<'tree> {
 }
 ///The `flags_items` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct FlagsItems<'tree>(tree_sitter::Node<'tree>);
+pub struct FlagsItems<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> FlagsItems<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-    pub fn body(&self) -> Option<FlagsBody<'tree>> {
-        self.0.child_by_field_name("body").and_then(<FlagsBody as super::AstNode>::cast)
-    }
     pub fn name(&self) -> Option<Id<'tree>> {
         self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
+    }
+    pub fn body(self) -> Option<Body<'tree>> {
+        super::children(self.0).filter_map(<Body as super::AstNode<'_>>::cast).next()
     }
 }
 impl super::HasIdent for FlagsItems<'_> {
@@ -395,11 +533,6 @@ impl super::HasIdent for FlagsItems<'_> {
         let node = self.name()?;
         let raw = node.0.utf8_text(src.as_bytes()).unwrap();
         Some(crate::ident(raw))
-    }
-}
-impl<'tree> super::HasAttr<'tree> for FlagsItems<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
     }
 }
 impl<'tree> super::AstNode<'tree> for FlagsItems<'tree> {
@@ -414,42 +547,10 @@ impl<'tree> super::AstNode<'tree> for FlagsItems<'tree> {
         self.0
     }
 }
-///The `fully_qualified_use_path` node.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub struct FullyQualifiedUsePath<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> FullyQualifiedUsePath<'tree> {
-    pub fn iter_ids(self) -> impl Iterator<Item = Id<'tree>> {
-        super::children(self.0).filter_map(<Id as super::AstNode<'_>>::cast)
-    }
-    pub fn iter_valid_semvers(self) -> impl Iterator<Item = ValidSemver<'tree>> {
-        super::children(self.0).filter_map(<ValidSemver as super::AstNode<'_>>::cast)
-    }
-}
-impl<'tree> super::AstNode<'tree> for FullyQualifiedUsePath<'tree> {
-    const NAME: &'static str = "fully_qualified_use_path";
-    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
-    where
-        Self: Sized,
-    {
-        if node.kind() == Self::NAME { Some(FullyQualifiedUsePath(node)) } else { None }
-    }
-    fn syntax(&self) -> tree_sitter::Node<'tree> {
-        self.0
-    }
-}
 ///The `func_item` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct FuncItem<'tree>(tree_sitter::Node<'tree>);
+pub struct FuncItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> FuncItem<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
     pub fn name(&self) -> Option<Id<'tree>> {
         self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
     }
@@ -462,11 +563,6 @@ impl super::HasIdent for FuncItem<'_> {
         let node = self.name()?;
         let raw = node.0.utf8_text(src.as_bytes()).unwrap();
         Some(crate::ident(raw))
-    }
-}
-impl<'tree> super::HasAttr<'tree> for FuncItem<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
     }
 }
 impl<'tree> super::AstNode<'tree> for FuncItem<'tree> {
@@ -483,17 +579,13 @@ impl<'tree> super::AstNode<'tree> for FuncItem<'tree> {
 }
 ///The `func_type` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct FuncType<'tree>(tree_sitter::Node<'tree>);
+pub struct FuncType<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> FuncType<'tree> {
-    pub fn param_list(&self) -> Option<ParamList<'tree>> {
-        self.0
-            .child_by_field_name("param_list")
-            .and_then(<ParamList as super::AstNode>::cast)
+    pub fn iter_param_lists(self) -> impl Iterator<Item = ParamList<'tree>> {
+        super::children(self.0).filter_map(<ParamList as super::AstNode<'_>>::cast)
     }
-    pub fn result_list_opt(&self) -> Option<ResultList<'tree>> {
-        self.0
-            .child_by_field_name("result_list")
-            .and_then(<ResultList as super::AstNode>::cast)
+    pub fn iter_result_lists(self) -> impl Iterator<Item = ResultList<'tree>> {
+        super::children(self.0).filter_map(<ResultList as super::AstNode<'_>>::cast)
     }
 }
 impl<'tree> super::AstNode<'tree> for FuncType<'tree> {
@@ -508,19 +600,32 @@ impl<'tree> super::AstNode<'tree> for FuncType<'tree> {
         self.0
     }
 }
+///The `future` node.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Future<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> Future<'tree> {
+    pub fn ty_opt(self) -> Option<Ty<'tree>> {
+        super::children(self.0).filter_map(<Ty as super::AstNode<'_>>::cast).next()
+    }
+}
+impl<'tree> super::AstNode<'tree> for Future<'tree> {
+    const NAME: &'static str = "future";
+    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        if node.kind() == Self::NAME { Some(Future(node)) } else { None }
+    }
+    fn syntax(&self) -> tree_sitter::Node<'tree> {
+        self.0
+    }
+}
 ///The `handle` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct Handle<'tree>(tree_sitter::Node<'tree>);
+pub struct Handle<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> Handle<'tree> {
-    pub fn borrowed_handle(self) -> Option<BorrowedHandle<'tree>> {
-        super::children(self.0)
-            .filter_map(<BorrowedHandle as super::AstNode<'_>>::cast)
-            .next()
-    }
-    pub fn owned_handle(self) -> Option<OwnedHandle<'tree>> {
-        super::children(self.0)
-            .filter_map(<OwnedHandle as super::AstNode<'_>>::cast)
-            .next()
+    pub fn id(self) -> Option<Id<'tree>> {
+        super::children(self.0).filter_map(<Id as super::AstNode<'_>>::cast).next()
     }
 }
 impl<'tree> super::AstNode<'tree> for Handle<'tree> {
@@ -537,18 +642,19 @@ impl<'tree> super::AstNode<'tree> for Handle<'tree> {
 }
 ///The `import_item` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct ImportItem<'tree>(tree_sitter::Node<'tree>);
+pub struct ImportItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> ImportItem<'tree> {
     pub fn name_opt(&self) -> Option<Id<'tree>> {
         self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
     }
-    pub fn extern_type(self) -> Option<ExternType<'tree>> {
-        super::children(self.0)
-            .filter_map(<ExternType as super::AstNode<'_>>::cast)
-            .next()
+    pub fn iter_extern_types(self) -> impl Iterator<Item = ExternType<'tree>> {
+        super::children(self.0).filter_map(<ExternType as super::AstNode<'_>>::cast)
     }
-    pub fn use_path(self) -> Option<UsePath<'tree>> {
-        super::children(self.0).filter_map(<UsePath as super::AstNode<'_>>::cast).next()
+    pub fn iter_external_ids(self) -> impl Iterator<Item = ExternalId<'tree>> {
+        super::children(self.0).filter_map(<ExternalId as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_use_paths(self) -> impl Iterator<Item = UsePath<'tree>> {
+        super::children(self.0).filter_map(<UsePath as super::AstNode<'_>>::cast)
     }
 }
 impl<'tree> super::AstNode<'tree> for ImportItem<'tree> {
@@ -565,17 +671,13 @@ impl<'tree> super::AstNode<'tree> for ImportItem<'tree> {
 }
 ///The `include_item` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct IncludeItem<'tree>(tree_sitter::Node<'tree>);
+pub struct IncludeItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> IncludeItem<'tree> {
-    pub fn include_names_body_opt(&self) -> Option<IncludeNamesBody<'tree>> {
-        self.0
-            .child_by_field_name("include_names_body")
-            .and_then(<IncludeNamesBody as super::AstNode>::cast)
+    pub fn iter_definitions(self) -> impl Iterator<Item = Definitions<'tree>> {
+        super::children(self.0).filter_map(<Definitions as super::AstNode<'_>>::cast)
     }
-    pub fn use_path(&self) -> Option<UsePath<'tree>> {
-        self.0
-            .child_by_field_name("use_path")
-            .and_then(<UsePath as super::AstNode>::cast)
+    pub fn iter_use_paths(self) -> impl Iterator<Item = UsePath<'tree>> {
+        super::children(self.0).filter_map(<UsePath as super::AstNode<'_>>::cast)
     }
 }
 impl<'tree> super::AstNode<'tree> for IncludeItem<'tree> {
@@ -590,44 +692,15 @@ impl<'tree> super::AstNode<'tree> for IncludeItem<'tree> {
         self.0
     }
 }
-///The `include_names_body` node.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub struct IncludeNamesBody<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> IncludeNamesBody<'tree> {
-    pub fn include_names_list(&self) -> Option<IncludeNamesList<'tree>> {
-        self.0
-            .child_by_field_name("include_names_list")
-            .and_then(<IncludeNamesList as super::AstNode>::cast)
-    }
-}
-impl<'tree> super::AstNode<'tree> for IncludeNamesBody<'tree> {
-    const NAME: &'static str = "include_names_body";
-    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
-    where
-        Self: Sized,
-    {
-        if node.kind() == Self::NAME { Some(IncludeNamesBody(node)) } else { None }
-    }
-    fn syntax(&self) -> tree_sitter::Node<'tree> {
-        self.0
-    }
-}
 ///The `include_names_item` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct IncludeNamesItem<'tree>(tree_sitter::Node<'tree>);
+pub struct IncludeNamesItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> IncludeNamesItem<'tree> {
     pub fn alias(&self) -> Option<Id<'tree>> {
         self.0.child_by_field_name("alias").and_then(<Id as super::AstNode>::cast)
     }
-    pub fn name(&self) -> Option<Id<'tree>> {
-        self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
-    }
-}
-impl super::HasIdent for IncludeNamesItem<'_> {
-    fn identifier(self, src: &str) -> Option<&str> {
-        let node = self.name()?;
-        let raw = node.0.utf8_text(src.as_bytes()).unwrap();
-        Some(crate::ident(raw))
+    pub fn path(&self) -> Option<Id<'tree>> {
+        self.0.child_by_field_name("path").and_then(<Id as super::AstNode>::cast)
     }
 }
 impl<'tree> super::AstNode<'tree> for IncludeNamesItem<'tree> {
@@ -642,80 +715,18 @@ impl<'tree> super::AstNode<'tree> for IncludeNamesItem<'tree> {
         self.0
     }
 }
-///The `include_names_list` node.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub struct IncludeNamesList<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> IncludeNamesList<'tree> {
-    pub fn iter_include_names_items(
-        self,
-    ) -> impl Iterator<Item = IncludeNamesItem<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("include_names_item", &mut cursor)
-            .filter_map(<IncludeNamesItem as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-}
-impl<'tree> super::AstNode<'tree> for IncludeNamesList<'tree> {
-    const NAME: &'static str = "include_names_list";
-    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
-    where
-        Self: Sized,
-    {
-        if node.kind() == Self::NAME { Some(IncludeNamesList(node)) } else { None }
-    }
-    fn syntax(&self) -> tree_sitter::Node<'tree> {
-        self.0
-    }
-}
-///The `interface_body` node.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub struct InterfaceBody<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> InterfaceBody<'tree> {
-    pub fn iter_interface_items(self) -> impl Iterator<Item = InterfaceItems<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("interface_items", &mut cursor)
-            .filter_map(<InterfaceItems as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-}
-impl<'tree> super::AstNode<'tree> for InterfaceBody<'tree> {
-    const NAME: &'static str = "interface_body";
-    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
-    where
-        Self: Sized,
-    {
-        if node.kind() == Self::NAME { Some(InterfaceBody(node)) } else { None }
-    }
-    fn syntax(&self) -> tree_sitter::Node<'tree> {
-        self.0
-    }
-}
 ///The `interface_item` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct InterfaceItem<'tree>(tree_sitter::Node<'tree>);
+pub struct InterfaceItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> InterfaceItem<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-    pub fn body(&self) -> Option<InterfaceBody<'tree>> {
-        self.0
-            .child_by_field_name("body")
-            .and_then(<InterfaceBody as super::AstNode>::cast)
-    }
     pub fn name(&self) -> Option<Id<'tree>> {
         self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
+    }
+    pub fn iter_bodies(self) -> impl Iterator<Item = Body<'tree>> {
+        super::children(self.0).filter_map(<Body as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_gate_items(self) -> impl Iterator<Item = GateItem<'tree>> {
+        super::children(self.0).filter_map(<GateItem as super::AstNode<'_>>::cast)
     }
 }
 impl super::HasIdent for InterfaceItem<'_> {
@@ -723,11 +734,6 @@ impl super::HasIdent for InterfaceItem<'_> {
         let node = self.name()?;
         let raw = node.0.utf8_text(src.as_bytes()).unwrap();
         Some(crate::ident(raw))
-    }
-}
-impl<'tree> super::HasAttr<'tree> for InterfaceItem<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
     }
 }
 impl<'tree> super::AstNode<'tree> for InterfaceItem<'tree> {
@@ -742,29 +748,37 @@ impl<'tree> super::AstNode<'tree> for InterfaceItem<'tree> {
         self.0
     }
 }
-///The `interface_items` node.
+///The `kt` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct InterfaceItems<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> InterfaceItems<'tree> {
-    pub fn func_opt(&self) -> Option<FuncItem<'tree>> {
-        self.0.child_by_field_name("func").and_then(<FuncItem as super::AstNode>::cast)
-    }
-    pub fn typedef_opt(&self) -> Option<TypedefItem<'tree>> {
-        self.0
-            .child_by_field_name("typedef")
-            .and_then(<TypedefItem as super::AstNode>::cast)
-    }
-    pub fn use_opt(&self) -> Option<UseItem<'tree>> {
-        self.0.child_by_field_name("use").and_then(<UseItem as super::AstNode>::cast)
-    }
-}
-impl<'tree> super::AstNode<'tree> for InterfaceItems<'tree> {
-    const NAME: &'static str = "interface_items";
+pub struct Kt<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> Kt<'tree> {}
+impl<'tree> super::AstNode<'tree> for Kt<'tree> {
+    const NAME: &'static str = "kt";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
     where
         Self: Sized,
     {
-        if node.kind() == Self::NAME { Some(InterfaceItems(node)) } else { None }
+        if node.kind() == Self::NAME { Some(Kt(node)) } else { None }
+    }
+    fn syntax(&self) -> tree_sitter::Node<'tree> {
+        self.0
+    }
+}
+///The `line_comment` node.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct LineComment<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> LineComment<'tree> {
+    pub fn doc_opt(&self) -> Option<DocComment<'tree>> {
+        self.0.child_by_field_name("doc").and_then(<DocComment as super::AstNode>::cast)
+    }
+}
+impl<'tree> super::AstNode<'tree> for LineComment<'tree> {
+    const NAME: &'static str = "line_comment";
+    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        if node.kind() == Self::NAME { Some(LineComment(node)) } else { None }
     }
     fn syntax(&self) -> tree_sitter::Node<'tree> {
         self.0
@@ -772,8 +786,17 @@ impl<'tree> super::AstNode<'tree> for InterfaceItems<'tree> {
 }
 ///The `list` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct List<'tree>(tree_sitter::Node<'tree>);
+pub struct List<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> List<'tree> {
+    pub fn iter_sizes(self) -> impl Iterator<Item = Uint<'tree>> {
+        let mut cursor = self.0.walk();
+        let children: Vec<_> = self
+            .0
+            .children_by_field_name("size", &mut cursor)
+            .filter_map(<Uint as super::AstNode>::cast)
+            .collect();
+        children.into_iter()
+    }
     pub fn ty(self) -> Option<Ty<'tree>> {
         super::children(self.0).filter_map(<Ty as super::AstNode<'_>>::cast).next()
     }
@@ -790,19 +813,33 @@ impl<'tree> super::AstNode<'tree> for List<'tree> {
         self.0
     }
 }
+///The `map` node.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Map<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> Map<'tree> {
+    pub fn key(&self) -> Option<Kt<'tree>> {
+        self.0.child_by_field_name("key").and_then(<Kt as super::AstNode>::cast)
+    }
+    pub fn value(&self) -> Option<Ty<'tree>> {
+        self.0.child_by_field_name("value").and_then(<Ty as super::AstNode>::cast)
+    }
+}
+impl<'tree> super::AstNode<'tree> for Map<'tree> {
+    const NAME: &'static str = "map";
+    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        if node.kind() == Self::NAME { Some(Map(node)) } else { None }
+    }
+    fn syntax(&self) -> tree_sitter::Node<'tree> {
+        self.0
+    }
+}
 ///The `named_type` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct NamedType<'tree>(tree_sitter::Node<'tree>);
+pub struct NamedType<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> NamedType<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
     pub fn name(&self) -> Option<Id<'tree>> {
         self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
     }
@@ -817,11 +854,6 @@ impl super::HasIdent for NamedType<'_> {
         Some(crate::ident(raw))
     }
 }
-impl<'tree> super::HasAttr<'tree> for NamedType<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
-    }
-}
 impl<'tree> super::AstNode<'tree> for NamedType<'tree> {
     const NAME: &'static str = "named_type";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
@@ -834,21 +866,28 @@ impl<'tree> super::AstNode<'tree> for NamedType<'tree> {
         self.0
     }
 }
-///The `named_type_list` node.
+///The `nested_package_definition` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct NamedTypeList<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> NamedTypeList<'tree> {
-    pub fn iter_named_types(self) -> impl Iterator<Item = NamedType<'tree>> {
-        super::children(self.0).filter_map(<NamedType as super::AstNode<'_>>::cast)
+pub struct NestedPackageDefinition<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> NestedPackageDefinition<'tree> {
+    pub fn iter_decl_heads(self) -> impl Iterator<Item = DeclHead<'tree>> {
+        super::children(self.0).filter_map(<DeclHead as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_package_items(self) -> impl Iterator<Item = PackageItems<'tree>> {
+        super::children(self.0).filter_map(<PackageItems as super::AstNode<'_>>::cast)
     }
 }
-impl<'tree> super::AstNode<'tree> for NamedTypeList<'tree> {
-    const NAME: &'static str = "named_type_list";
+impl<'tree> super::AstNode<'tree> for NestedPackageDefinition<'tree> {
+    const NAME: &'static str = "nested_package_definition";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
     where
         Self: Sized,
     {
-        if node.kind() == Self::NAME { Some(NamedTypeList(node)) } else { None }
+        if node.kind() == Self::NAME {
+            Some(NestedPackageDefinition(node))
+        } else {
+            None
+        }
     }
     fn syntax(&self) -> tree_sitter::Node<'tree> {
         self.0
@@ -856,7 +895,7 @@ impl<'tree> super::AstNode<'tree> for NamedTypeList<'tree> {
 }
 ///The `option` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct Option_<'tree>(tree_sitter::Node<'tree>);
+pub struct Option_<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> Option_<'tree> {
     pub fn ty(self) -> Option<Ty<'tree>> {
         super::children(self.0).filter_map(<Ty as super::AstNode<'_>>::cast).next()
@@ -874,48 +913,12 @@ impl<'tree> super::AstNode<'tree> for Option_<'tree> {
         self.0
     }
 }
-///The `owned_handle` node.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub struct OwnedHandle<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> OwnedHandle<'tree> {
-    pub fn id(self) -> Option<Id<'tree>> {
-        super::children(self.0).filter_map(<Id as super::AstNode<'_>>::cast).next()
-    }
-}
-impl<'tree> super::AstNode<'tree> for OwnedHandle<'tree> {
-    const NAME: &'static str = "owned_handle";
-    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
-    where
-        Self: Sized,
-    {
-        if node.kind() == Self::NAME { Some(OwnedHandle(node)) } else { None }
-    }
-    fn syntax(&self) -> tree_sitter::Node<'tree> {
-        self.0
-    }
-}
 ///The `package_decl` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct PackageDecl<'tree>(tree_sitter::Node<'tree>);
+pub struct PackageDecl<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> PackageDecl<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-    pub fn package_name(self) -> Option<PackageName<'tree>> {
-        super::children(self.0)
-            .filter_map(<PackageName as super::AstNode<'_>>::cast)
-            .next()
-    }
-}
-impl<'tree> super::HasAttr<'tree> for PackageDecl<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
+    pub fn decl_head(self) -> Option<DeclHead<'tree>> {
+        super::children(self.0).filter_map(<DeclHead as super::AstNode<'_>>::cast).next()
     }
 }
 impl<'tree> super::AstNode<'tree> for PackageDecl<'tree> {
@@ -930,37 +933,12 @@ impl<'tree> super::AstNode<'tree> for PackageDecl<'tree> {
         self.0
     }
 }
-///The `package_name` node.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub struct PackageName<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> PackageName<'tree> {
-    pub fn iter_ids(self) -> impl Iterator<Item = Id<'tree>> {
-        super::children(self.0).filter_map(<Id as super::AstNode<'_>>::cast)
-    }
-    pub fn iter_valid_semvers(self) -> impl Iterator<Item = ValidSemver<'tree>> {
-        super::children(self.0).filter_map(<ValidSemver as super::AstNode<'_>>::cast)
-    }
-}
-impl<'tree> super::AstNode<'tree> for PackageName<'tree> {
-    const NAME: &'static str = "package_name";
-    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
-    where
-        Self: Sized,
-    {
-        if node.kind() == Self::NAME { Some(PackageName(node)) } else { None }
-    }
-    fn syntax(&self) -> tree_sitter::Node<'tree> {
-        self.0
-    }
-}
 ///The `param_list` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct ParamList<'tree>(tree_sitter::Node<'tree>);
+pub struct ParamList<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> ParamList<'tree> {
-    pub fn named_type_list_opt(self) -> Option<NamedTypeList<'tree>> {
-        super::children(self.0)
-            .filter_map(<NamedTypeList as super::AstNode<'_>>::cast)
-            .next()
+    pub fn iter_named_types(self) -> impl Iterator<Item = NamedType<'tree>> {
+        super::children(self.0).filter_map(<NamedType as super::AstNode<'_>>::cast)
     }
 }
 impl<'tree> super::AstNode<'tree> for ParamList<'tree> {
@@ -975,45 +953,10 @@ impl<'tree> super::AstNode<'tree> for ParamList<'tree> {
         self.0
     }
 }
-///The `record_body` node.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub struct RecordBody<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> RecordBody<'tree> {
-    pub fn iter_record_fields(self) -> impl Iterator<Item = RecordField<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("record_fields", &mut cursor)
-            .filter_map(<RecordField as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-}
-impl<'tree> super::AstNode<'tree> for RecordBody<'tree> {
-    const NAME: &'static str = "record_body";
-    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
-    where
-        Self: Sized,
-    {
-        if node.kind() == Self::NAME { Some(RecordBody(node)) } else { None }
-    }
-    fn syntax(&self) -> tree_sitter::Node<'tree> {
-        self.0
-    }
-}
 ///The `record_field` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct RecordField<'tree>(tree_sitter::Node<'tree>);
+pub struct RecordField<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> RecordField<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
     pub fn name(&self) -> Option<Id<'tree>> {
         self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
     }
@@ -1026,11 +969,6 @@ impl super::HasIdent for RecordField<'_> {
         let node = self.name()?;
         let raw = node.0.utf8_text(src.as_bytes()).unwrap();
         Some(crate::ident(raw))
-    }
-}
-impl<'tree> super::HasAttr<'tree> for RecordField<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
     }
 }
 impl<'tree> super::AstNode<'tree> for RecordField<'tree> {
@@ -1047,22 +985,13 @@ impl<'tree> super::AstNode<'tree> for RecordField<'tree> {
 }
 ///The `record_item` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct RecordItem<'tree>(tree_sitter::Node<'tree>);
+pub struct RecordItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> RecordItem<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-    pub fn body(&self) -> Option<RecordBody<'tree>> {
-        self.0.child_by_field_name("body").and_then(<RecordBody as super::AstNode>::cast)
-    }
     pub fn name(&self) -> Option<Id<'tree>> {
         self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
+    }
+    pub fn body(self) -> Option<Body<'tree>> {
+        super::children(self.0).filter_map(<Body as super::AstNode<'_>>::cast).next()
     }
 }
 impl super::HasIdent for RecordItem<'_> {
@@ -1070,11 +999,6 @@ impl super::HasIdent for RecordItem<'_> {
         let node = self.name()?;
         let raw = node.0.utf8_text(src.as_bytes()).unwrap();
         Some(crate::ident(raw))
-    }
-}
-impl<'tree> super::HasAttr<'tree> for RecordItem<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
     }
 }
 impl<'tree> super::AstNode<'tree> for RecordItem<'tree> {
@@ -1089,82 +1013,15 @@ impl<'tree> super::AstNode<'tree> for RecordItem<'tree> {
         self.0
     }
 }
-///The `resource_body` node.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub struct ResourceBody<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> ResourceBody<'tree> {
-    pub fn iter_resource_methods(self) -> impl Iterator<Item = ResourceMethod<'tree>> {
-        super::children(self.0).filter_map(<ResourceMethod as super::AstNode<'_>>::cast)
-    }
-}
-impl<'tree> super::AstNode<'tree> for ResourceBody<'tree> {
-    const NAME: &'static str = "resource_body";
-    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
-    where
-        Self: Sized,
-    {
-        if node.kind() == Self::NAME { Some(ResourceBody(node)) } else { None }
-    }
-    fn syntax(&self) -> tree_sitter::Node<'tree> {
-        self.0
-    }
-}
-///The `resource_constructor` node.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub struct ResourceConstructor<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> ResourceConstructor<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-    pub fn param_list(self) -> Option<ParamList<'tree>> {
-        super::children(self.0)
-            .filter_map(<ParamList as super::AstNode<'_>>::cast)
-            .next()
-    }
-}
-impl<'tree> super::HasAttr<'tree> for ResourceConstructor<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
-    }
-}
-impl<'tree> super::AstNode<'tree> for ResourceConstructor<'tree> {
-    const NAME: &'static str = "resource_constructor";
-    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
-    where
-        Self: Sized,
-    {
-        if node.kind() == Self::NAME { Some(ResourceConstructor(node)) } else { None }
-    }
-    fn syntax(&self) -> tree_sitter::Node<'tree> {
-        self.0
-    }
-}
 ///The `resource_item` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct ResourceItem<'tree>(tree_sitter::Node<'tree>);
+pub struct ResourceItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> ResourceItem<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
     pub fn name(&self) -> Option<Id<'tree>> {
         self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
     }
-    pub fn resource_body_opt(&self) -> Option<ResourceBody<'tree>> {
-        self.0
-            .child_by_field_name("resource_body")
-            .and_then(<ResourceBody as super::AstNode>::cast)
+    pub fn body_opt(self) -> Option<Body<'tree>> {
+        super::children(self.0).filter_map(<Body as super::AstNode<'_>>::cast).next()
     }
 }
 impl super::HasIdent for ResourceItem<'_> {
@@ -1172,11 +1029,6 @@ impl super::HasIdent for ResourceItem<'_> {
         let node = self.name()?;
         let raw = node.0.utf8_text(src.as_bytes()).unwrap();
         Some(crate::ident(raw))
-    }
-}
-impl<'tree> super::HasAttr<'tree> for ResourceItem<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
     }
 }
 impl<'tree> super::AstNode<'tree> for ResourceItem<'tree> {
@@ -1193,20 +1045,22 @@ impl<'tree> super::AstNode<'tree> for ResourceItem<'tree> {
 }
 ///The `resource_method` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct ResourceMethod<'tree>(tree_sitter::Node<'tree>);
+pub struct ResourceMethod<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> ResourceMethod<'tree> {
-    pub fn func_item(self) -> Option<FuncItem<'tree>> {
-        super::children(self.0).filter_map(<FuncItem as super::AstNode<'_>>::cast).next()
+    pub fn name_opt(&self) -> Option<Id<'tree>> {
+        self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
     }
-    pub fn resource_constructor(self) -> Option<ResourceConstructor<'tree>> {
-        super::children(self.0)
-            .filter_map(<ResourceConstructor as super::AstNode<'_>>::cast)
-            .next()
+    pub fn iter_func_items(self) -> impl Iterator<Item = FuncItem<'tree>> {
+        super::children(self.0).filter_map(<FuncItem as super::AstNode<'_>>::cast)
     }
-    pub fn static_resource_method(self) -> Option<StaticResourceMethod<'tree>> {
-        super::children(self.0)
-            .filter_map(<StaticResourceMethod as super::AstNode<'_>>::cast)
-            .next()
+    pub fn iter_func_types(self) -> impl Iterator<Item = FuncType<'tree>> {
+        super::children(self.0).filter_map(<FuncType as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_param_lists(self) -> impl Iterator<Item = ParamList<'tree>> {
+        super::children(self.0).filter_map(<ParamList as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_result_lists(self) -> impl Iterator<Item = ResultList<'tree>> {
+        super::children(self.0).filter_map(<ResultList as super::AstNode<'_>>::cast)
     }
 }
 impl<'tree> super::AstNode<'tree> for ResourceMethod<'tree> {
@@ -1223,13 +1077,10 @@ impl<'tree> super::AstNode<'tree> for ResourceMethod<'tree> {
 }
 ///The `result` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct Result_<'tree>(tree_sitter::Node<'tree>);
+pub struct Result_<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> Result_<'tree> {
-    pub fn err_opt(&self) -> Option<Ty<'tree>> {
-        self.0.child_by_field_name("err").and_then(<Ty as super::AstNode>::cast)
-    }
-    pub fn ok_opt(&self) -> Option<Ty<'tree>> {
-        self.0.child_by_field_name("ok").and_then(<Ty as super::AstNode>::cast)
+    pub fn iter_tys(self) -> impl Iterator<Item = Ty<'tree>> {
+        super::children(self.0).filter_map(<Ty as super::AstNode<'_>>::cast)
     }
 }
 impl<'tree> super::AstNode<'tree> for Result_<'tree> {
@@ -1246,15 +1097,13 @@ impl<'tree> super::AstNode<'tree> for Result_<'tree> {
 }
 ///The `result_list` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct ResultList<'tree>(tree_sitter::Node<'tree>);
+pub struct ResultList<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> ResultList<'tree> {
-    pub fn named_type_list_opt(self) -> Option<NamedTypeList<'tree>> {
-        super::children(self.0)
-            .filter_map(<NamedTypeList as super::AstNode<'_>>::cast)
-            .next()
+    pub fn iter_named_types(self) -> impl Iterator<Item = NamedType<'tree>> {
+        super::children(self.0).filter_map(<NamedType as super::AstNode<'_>>::cast)
     }
-    pub fn ty_opt(self) -> Option<Ty<'tree>> {
-        super::children(self.0).filter_map(<Ty as super::AstNode<'_>>::cast).next()
+    pub fn iter_tys(self) -> impl Iterator<Item = Ty<'tree>> {
+        super::children(self.0).filter_map(<Ty as super::AstNode<'_>>::cast)
     }
 }
 impl<'tree> super::AstNode<'tree> for ResultList<'tree> {
@@ -1269,17 +1118,32 @@ impl<'tree> super::AstNode<'tree> for ResultList<'tree> {
         self.0
     }
 }
+///The `since_gate` node.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct SinceGate<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> SinceGate<'tree> {
+    pub fn version(self) -> Option<Version<'tree>> {
+        super::children(self.0).filter_map(<Version as super::AstNode<'_>>::cast).next()
+    }
+}
+impl<'tree> super::AstNode<'tree> for SinceGate<'tree> {
+    const NAME: &'static str = "since_gate";
+    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        if node.kind() == Self::NAME { Some(SinceGate(node)) } else { None }
+    }
+    fn syntax(&self) -> tree_sitter::Node<'tree> {
+        self.0
+    }
+}
 ///The `source_file` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct SourceFile<'tree>(tree_sitter::Node<'tree>);
+pub struct SourceFile<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> SourceFile<'tree> {
-    pub fn decl_opt(&self) -> Option<PackageDecl<'tree>> {
-        self.0
-            .child_by_field_name("decl")
-            .and_then(<PackageDecl as super::AstNode>::cast)
-    }
-    pub fn iter_top_level_items(self) -> impl Iterator<Item = TopLevelItem<'tree>> {
-        super::children(self.0).filter_map(<TopLevelItem as super::AstNode<'_>>::cast)
+    pub fn iter_statements(self) -> impl Iterator<Item = Statement<'tree>> {
+        super::children(self.0).filter_map(<Statement as super::AstNode<'_>>::cast)
     }
 }
 impl<'tree> super::AstNode<'tree> for SourceFile<'tree> {
@@ -1294,77 +1158,21 @@ impl<'tree> super::AstNode<'tree> for SourceFile<'tree> {
         self.0
     }
 }
-///The `static_resource_method` node.
+///The `stream` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct StaticResourceMethod<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> StaticResourceMethod<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-    pub fn name(&self) -> Option<Id<'tree>> {
-        self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
-    }
-    pub fn func_type(self) -> Option<FuncType<'tree>> {
-        super::children(self.0).filter_map(<FuncType as super::AstNode<'_>>::cast).next()
+pub struct Stream<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> Stream<'tree> {
+    pub fn ty_opt(self) -> Option<Ty<'tree>> {
+        super::children(self.0).filter_map(<Ty as super::AstNode<'_>>::cast).next()
     }
 }
-impl super::HasIdent for StaticResourceMethod<'_> {
-    fn identifier(self, src: &str) -> Option<&str> {
-        let node = self.name()?;
-        let raw = node.0.utf8_text(src.as_bytes()).unwrap();
-        Some(crate::ident(raw))
-    }
-}
-impl<'tree> super::HasAttr<'tree> for StaticResourceMethod<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
-    }
-}
-impl<'tree> super::AstNode<'tree> for StaticResourceMethod<'tree> {
-    const NAME: &'static str = "static_resource_method";
+impl<'tree> super::AstNode<'tree> for Stream<'tree> {
+    const NAME: &'static str = "stream";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
     where
         Self: Sized,
     {
-        if node.kind() == Self::NAME { Some(StaticResourceMethod(node)) } else { None }
-    }
-    fn syntax(&self) -> tree_sitter::Node<'tree> {
-        self.0
-    }
-}
-///The `top_level_item` node.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub struct TopLevelItem<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> TopLevelItem<'tree> {
-    pub fn interface_item(self) -> Option<InterfaceItem<'tree>> {
-        super::children(self.0)
-            .filter_map(<InterfaceItem as super::AstNode<'_>>::cast)
-            .next()
-    }
-    pub fn toplevel_use_item(self) -> Option<ToplevelUseItem<'tree>> {
-        super::children(self.0)
-            .filter_map(<ToplevelUseItem as super::AstNode<'_>>::cast)
-            .next()
-    }
-    pub fn world_item(self) -> Option<WorldItem<'tree>> {
-        super::children(self.0)
-            .filter_map(<WorldItem as super::AstNode<'_>>::cast)
-            .next()
-    }
-}
-impl<'tree> super::AstNode<'tree> for TopLevelItem<'tree> {
-    const NAME: &'static str = "top_level_item";
-    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
-    where
-        Self: Sized,
-    {
-        if node.kind() == Self::NAME { Some(TopLevelItem(node)) } else { None }
+        if node.kind() == Self::NAME { Some(Stream(node)) } else { None }
     }
     fn syntax(&self) -> tree_sitter::Node<'tree> {
         self.0
@@ -1372,19 +1180,13 @@ impl<'tree> super::AstNode<'tree> for TopLevelItem<'tree> {
 }
 ///The `toplevel_use_item` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct ToplevelUseItem<'tree>(tree_sitter::Node<'tree>);
+pub struct ToplevelUseItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> ToplevelUseItem<'tree> {
-    pub fn iter_alias(self) -> impl Iterator<Item = Id<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("alias", &mut cursor)
-            .filter_map(<Id as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
+    pub fn alias_opt(&self) -> Option<Id<'tree>> {
+        self.0.child_by_field_name("alias").and_then(<Id as super::AstNode>::cast)
     }
-    pub fn path(&self) -> Option<UsePath<'tree>> {
-        self.0.child_by_field_name("path").and_then(<UsePath as super::AstNode>::cast)
+    pub fn use_path(self) -> Option<UsePath<'tree>> {
+        super::children(self.0).filter_map(<UsePath as super::AstNode<'_>>::cast).next()
     }
 }
 impl<'tree> super::AstNode<'tree> for ToplevelUseItem<'tree> {
@@ -1401,9 +1203,9 @@ impl<'tree> super::AstNode<'tree> for ToplevelUseItem<'tree> {
 }
 ///The `tuple` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct Tuple<'tree>(tree_sitter::Node<'tree>);
+pub struct Tuple<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> Tuple<'tree> {
-    pub fn tuple_list_opt(self) -> Option<TupleList<'tree>> {
+    pub fn tuple_list(self) -> Option<TupleList<'tree>> {
         super::children(self.0)
             .filter_map(<TupleList as super::AstNode<'_>>::cast)
             .next()
@@ -1423,7 +1225,7 @@ impl<'tree> super::AstNode<'tree> for Tuple<'tree> {
 }
 ///The `tuple_list` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct TupleList<'tree>(tree_sitter::Node<'tree>);
+pub struct TupleList<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> TupleList<'tree> {
     pub fn iter_tys(self) -> impl Iterator<Item = Ty<'tree>> {
         super::children(self.0).filter_map(<Ty as super::AstNode<'_>>::cast)
@@ -1443,27 +1245,33 @@ impl<'tree> super::AstNode<'tree> for TupleList<'tree> {
 }
 ///The `ty` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct Ty<'tree>(tree_sitter::Node<'tree>);
+pub struct Ty<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> Ty<'tree> {
-    pub fn builtin(self) -> Option<Builtin<'tree>> {
-        super::children(self.0).filter_map(<Builtin as super::AstNode<'_>>::cast).next()
+    pub fn future_opt(self) -> Option<Future<'tree>> {
+        super::children(self.0).filter_map(<Future as super::AstNode<'_>>::cast).next()
     }
-    pub fn handle(self) -> Option<Handle<'tree>> {
+    pub fn handle_opt(self) -> Option<Handle<'tree>> {
         super::children(self.0).filter_map(<Handle as super::AstNode<'_>>::cast).next()
     }
-    pub fn id(self) -> Option<Id<'tree>> {
+    pub fn id_opt(self) -> Option<Id<'tree>> {
         super::children(self.0).filter_map(<Id as super::AstNode<'_>>::cast).next()
     }
-    pub fn list(self) -> Option<List<'tree>> {
+    pub fn list_opt(self) -> Option<List<'tree>> {
         super::children(self.0).filter_map(<List as super::AstNode<'_>>::cast).next()
     }
-    pub fn option(self) -> Option<Option_<'tree>> {
+    pub fn map_opt(self) -> Option<Map<'tree>> {
+        super::children(self.0).filter_map(<Map as super::AstNode<'_>>::cast).next()
+    }
+    pub fn option_opt(self) -> Option<Option_<'tree>> {
         super::children(self.0).filter_map(<Option_ as super::AstNode<'_>>::cast).next()
     }
-    pub fn result(self) -> Option<Result_<'tree>> {
+    pub fn result_opt(self) -> Option<Result_<'tree>> {
         super::children(self.0).filter_map(<Result_ as super::AstNode<'_>>::cast).next()
     }
-    pub fn tuple(self) -> Option<Tuple<'tree>> {
+    pub fn stream_opt(self) -> Option<Stream<'tree>> {
+        super::children(self.0).filter_map(<Stream as super::AstNode<'_>>::cast).next()
+    }
+    pub fn tuple_opt(self) -> Option<Tuple<'tree>> {
         super::children(self.0).filter_map(<Tuple as super::AstNode<'_>>::cast).next()
     }
 }
@@ -1481,27 +1289,13 @@ impl<'tree> super::AstNode<'tree> for Ty<'tree> {
 }
 ///The `type_item` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct TypeItem<'tree>(tree_sitter::Node<'tree>);
+pub struct TypeItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> TypeItem<'tree> {
     pub fn alias(&self) -> Option<Id<'tree>> {
         self.0.child_by_field_name("alias").and_then(<Id as super::AstNode>::cast)
     }
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
     pub fn type_(&self) -> Option<Ty<'tree>> {
         self.0.child_by_field_name("type").and_then(<Ty as super::AstNode>::cast)
-    }
-}
-impl<'tree> super::HasAttr<'tree> for TypeItem<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
     }
 }
 impl<'tree> super::AstNode<'tree> for TypeItem<'tree> {
@@ -1516,46 +1310,21 @@ impl<'tree> super::AstNode<'tree> for TypeItem<'tree> {
         self.0
     }
 }
-///The `typedef_item` node.
+///The `unstable_gate` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct TypedefItem<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> TypedefItem<'tree> {
-    pub fn enum_items(self) -> Option<EnumItems<'tree>> {
-        super::children(self.0)
-            .filter_map(<EnumItems as super::AstNode<'_>>::cast)
-            .next()
-    }
-    pub fn flags_items(self) -> Option<FlagsItems<'tree>> {
-        super::children(self.0)
-            .filter_map(<FlagsItems as super::AstNode<'_>>::cast)
-            .next()
-    }
-    pub fn record_item(self) -> Option<RecordItem<'tree>> {
-        super::children(self.0)
-            .filter_map(<RecordItem as super::AstNode<'_>>::cast)
-            .next()
-    }
-    pub fn resource_item(self) -> Option<ResourceItem<'tree>> {
-        super::children(self.0)
-            .filter_map(<ResourceItem as super::AstNode<'_>>::cast)
-            .next()
-    }
-    pub fn type_item(self) -> Option<TypeItem<'tree>> {
-        super::children(self.0).filter_map(<TypeItem as super::AstNode<'_>>::cast).next()
-    }
-    pub fn variant_items(self) -> Option<VariantItems<'tree>> {
-        super::children(self.0)
-            .filter_map(<VariantItems as super::AstNode<'_>>::cast)
-            .next()
+pub struct UnstableGate<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> UnstableGate<'tree> {
+    pub fn feature(&self) -> Option<Id<'tree>> {
+        self.0.child_by_field_name("feature").and_then(<Id as super::AstNode>::cast)
     }
 }
-impl<'tree> super::AstNode<'tree> for TypedefItem<'tree> {
-    const NAME: &'static str = "typedef_item";
+impl<'tree> super::AstNode<'tree> for UnstableGate<'tree> {
+    const NAME: &'static str = "unstable_gate";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
     where
         Self: Sized,
     {
-        if node.kind() == Self::NAME { Some(TypedefItem(node)) } else { None }
+        if node.kind() == Self::NAME { Some(UnstableGate(node)) } else { None }
     }
     fn syntax(&self) -> tree_sitter::Node<'tree> {
         self.0
@@ -1563,15 +1332,13 @@ impl<'tree> super::AstNode<'tree> for TypedefItem<'tree> {
 }
 ///The `use_item` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct UseItem<'tree>(tree_sitter::Node<'tree>);
+pub struct UseItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> UseItem<'tree> {
-    pub fn names(&self) -> Option<UseNamesList<'tree>> {
-        self.0
-            .child_by_field_name("names")
-            .and_then(<UseNamesList as super::AstNode>::cast)
+    pub fn iter_definitions(self) -> impl Iterator<Item = Definitions<'tree>> {
+        super::children(self.0).filter_map(<Definitions as super::AstNode<'_>>::cast)
     }
-    pub fn path(&self) -> Option<UsePath<'tree>> {
-        self.0.child_by_field_name("path").and_then(<UsePath as super::AstNode>::cast)
+    pub fn iter_use_paths(self) -> impl Iterator<Item = UsePath<'tree>> {
+        super::children(self.0).filter_map(<UsePath as super::AstNode<'_>>::cast)
     }
 }
 impl<'tree> super::AstNode<'tree> for UseItem<'tree> {
@@ -1588,20 +1355,15 @@ impl<'tree> super::AstNode<'tree> for UseItem<'tree> {
 }
 ///The `use_names_item` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct UseNamesItem<'tree>(tree_sitter::Node<'tree>);
+pub struct UseNamesItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> UseNamesItem<'tree> {
-    pub fn alias_opt(&self) -> Option<Id<'tree>> {
-        self.0.child_by_field_name("alias").and_then(<Id as super::AstNode>::cast)
+    pub fn alias_item(self) -> Option<AliasItem<'tree>> {
+        super::children(self.0)
+            .filter_map(<AliasItem as super::AstNode<'_>>::cast)
+            .next()
     }
-    pub fn name(&self) -> Option<Id<'tree>> {
-        self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
-    }
-}
-impl super::HasIdent for UseNamesItem<'_> {
-    fn identifier(self, src: &str) -> Option<&str> {
-        let node = self.name()?;
-        let raw = node.0.utf8_text(src.as_bytes()).unwrap();
-        Some(crate::ident(raw))
+    pub fn id(self) -> Option<Id<'tree>> {
+        super::children(self.0).filter_map(<Id as super::AstNode<'_>>::cast).next()
     }
 }
 impl<'tree> super::AstNode<'tree> for UseNamesItem<'tree> {
@@ -1616,43 +1378,15 @@ impl<'tree> super::AstNode<'tree> for UseNamesItem<'tree> {
         self.0
     }
 }
-///The `use_names_list` node.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub struct UseNamesList<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> UseNamesList<'tree> {
-    pub fn iter_use_names_items(self) -> impl Iterator<Item = UseNamesItem<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("use_names_item", &mut cursor)
-            .filter_map(<UseNamesItem as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-}
-impl<'tree> super::AstNode<'tree> for UseNamesList<'tree> {
-    const NAME: &'static str = "use_names_list";
-    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
-    where
-        Self: Sized,
-    {
-        if node.kind() == Self::NAME { Some(UseNamesList(node)) } else { None }
-    }
-    fn syntax(&self) -> tree_sitter::Node<'tree> {
-        self.0
-    }
-}
 ///The `use_path` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct UsePath<'tree>(tree_sitter::Node<'tree>);
+pub struct UsePath<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> UsePath<'tree> {
-    pub fn fully_qualified_use_path(self) -> Option<FullyQualifiedUsePath<'tree>> {
-        super::children(self.0)
-            .filter_map(<FullyQualifiedUsePath as super::AstNode<'_>>::cast)
-            .next()
+    pub fn iter_ids(self) -> impl Iterator<Item = Id<'tree>> {
+        super::children(self.0).filter_map(<Id as super::AstNode<'_>>::cast)
     }
-    pub fn id(self) -> Option<Id<'tree>> {
-        super::children(self.0).filter_map(<Id as super::AstNode<'_>>::cast).next()
+    pub fn iter_versions(self) -> impl Iterator<Item = Version<'tree>> {
+        super::children(self.0).filter_map(<Version as super::AstNode<'_>>::cast)
     }
 }
 impl<'tree> super::AstNode<'tree> for UsePath<'tree> {
@@ -1667,45 +1401,10 @@ impl<'tree> super::AstNode<'tree> for UsePath<'tree> {
         self.0
     }
 }
-///The `variant_body` node.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub struct VariantBody<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> VariantBody<'tree> {
-    pub fn iter_variant_cases(self) -> impl Iterator<Item = VariantCase<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("variant_cases", &mut cursor)
-            .filter_map(<VariantCase as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-}
-impl<'tree> super::AstNode<'tree> for VariantBody<'tree> {
-    const NAME: &'static str = "variant_body";
-    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
-    where
-        Self: Sized,
-    {
-        if node.kind() == Self::NAME { Some(VariantBody(node)) } else { None }
-    }
-    fn syntax(&self) -> tree_sitter::Node<'tree> {
-        self.0
-    }
-}
 ///The `variant_case` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct VariantCase<'tree>(tree_sitter::Node<'tree>);
+pub struct VariantCase<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> VariantCase<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
     pub fn name(&self) -> Option<Id<'tree>> {
         self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
     }
@@ -1718,11 +1417,6 @@ impl super::HasIdent for VariantCase<'_> {
         let node = self.name()?;
         let raw = node.0.utf8_text(src.as_bytes()).unwrap();
         Some(crate::ident(raw))
-    }
-}
-impl<'tree> super::HasAttr<'tree> for VariantCase<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
     }
 }
 impl<'tree> super::AstNode<'tree> for VariantCase<'tree> {
@@ -1739,24 +1433,13 @@ impl<'tree> super::AstNode<'tree> for VariantCase<'tree> {
 }
 ///The `variant_items` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct VariantItems<'tree>(tree_sitter::Node<'tree>);
+pub struct VariantItems<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> VariantItems<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-    pub fn body(&self) -> Option<VariantBody<'tree>> {
-        self.0
-            .child_by_field_name("body")
-            .and_then(<VariantBody as super::AstNode>::cast)
-    }
     pub fn name(&self) -> Option<Id<'tree>> {
         self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
+    }
+    pub fn body(self) -> Option<Body<'tree>> {
+        super::children(self.0).filter_map(<Body as super::AstNode<'_>>::cast).next()
     }
 }
 impl super::HasIdent for VariantItems<'_> {
@@ -1764,11 +1447,6 @@ impl super::HasIdent for VariantItems<'_> {
         let node = self.name()?;
         let raw = node.0.utf8_text(src.as_bytes()).unwrap();
         Some(crate::ident(raw))
-    }
-}
-impl<'tree> super::HasAttr<'tree> for VariantItems<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
     }
 }
 impl<'tree> super::AstNode<'tree> for VariantItems<'tree> {
@@ -1783,50 +1461,18 @@ impl<'tree> super::AstNode<'tree> for VariantItems<'tree> {
         self.0
     }
 }
-///The `world_body` node.
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub struct WorldBody<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> WorldBody<'tree> {
-    pub fn iter_world_items(self) -> impl Iterator<Item = WorldItems<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("world_items", &mut cursor)
-            .filter_map(<WorldItems as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-}
-impl<'tree> super::AstNode<'tree> for WorldBody<'tree> {
-    const NAME: &'static str = "world_body";
-    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
-    where
-        Self: Sized,
-    {
-        if node.kind() == Self::NAME { Some(WorldBody(node)) } else { None }
-    }
-    fn syntax(&self) -> tree_sitter::Node<'tree> {
-        self.0
-    }
-}
 ///The `world_item` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct WorldItem<'tree>(tree_sitter::Node<'tree>);
+pub struct WorldItem<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> WorldItem<'tree> {
-    pub fn iter_attributes(self) -> impl Iterator<Item = Attribute<'tree>> {
-        let mut cursor = self.0.walk();
-        let children: Vec<_> = self
-            .0
-            .children_by_field_name("attributes", &mut cursor)
-            .filter_map(<Attribute as super::AstNode>::cast)
-            .collect();
-        children.into_iter()
-    }
-    pub fn body(&self) -> Option<WorldBody<'tree>> {
-        self.0.child_by_field_name("body").and_then(<WorldBody as super::AstNode>::cast)
-    }
     pub fn name(&self) -> Option<Id<'tree>> {
         self.0.child_by_field_name("name").and_then(<Id as super::AstNode>::cast)
+    }
+    pub fn iter_bodies(self) -> impl Iterator<Item = Body<'tree>> {
+        super::children(self.0).filter_map(<Body as super::AstNode<'_>>::cast)
+    }
+    pub fn iter_gate_items(self) -> impl Iterator<Item = GateItem<'tree>> {
+        super::children(self.0).filter_map(<GateItem as super::AstNode<'_>>::cast)
     }
 }
 impl super::HasIdent for WorldItem<'_> {
@@ -1834,11 +1480,6 @@ impl super::HasIdent for WorldItem<'_> {
         let node = self.name()?;
         let raw = node.0.utf8_text(src.as_bytes()).unwrap();
         Some(crate::ident(raw))
-    }
-}
-impl<'tree> super::HasAttr<'tree> for WorldItem<'tree> {
-    fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-        self.iter_attributes()
     }
 }
 impl<'tree> super::AstNode<'tree> for WorldItem<'tree> {
@@ -1853,75 +1494,49 @@ impl<'tree> super::AstNode<'tree> for WorldItem<'tree> {
         self.0
     }
 }
-///The `world_items` node.
+///The `doc_comment` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct WorldItems<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> WorldItems<'tree> {
-    pub fn export_item_opt(&self) -> Option<ExportItem<'tree>> {
-        self.0
-            .child_by_field_name("export_item")
-            .and_then(<ExportItem as super::AstNode>::cast)
-    }
-    pub fn import_item_opt(&self) -> Option<ImportItem<'tree>> {
-        self.0
-            .child_by_field_name("import_item")
-            .and_then(<ImportItem as super::AstNode>::cast)
-    }
-    pub fn include_item_opt(&self) -> Option<IncludeItem<'tree>> {
-        self.0
-            .child_by_field_name("include_item")
-            .and_then(<IncludeItem as super::AstNode>::cast)
-    }
-    pub fn typedef_item_opt(&self) -> Option<TypedefItem<'tree>> {
-        self.0
-            .child_by_field_name("typedef_item")
-            .and_then(<TypedefItem as super::AstNode>::cast)
-    }
-    pub fn use_item_opt(&self) -> Option<UseItem<'tree>> {
-        self.0
-            .child_by_field_name("use_item")
-            .and_then(<UseItem as super::AstNode>::cast)
-    }
-}
-impl<'tree> super::AstNode<'tree> for WorldItems<'tree> {
-    const NAME: &'static str = "world_items";
+pub struct DocComment<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> DocComment<'tree> {}
+impl<'tree> super::AstNode<'tree> for DocComment<'tree> {
+    const NAME: &'static str = "doc_comment";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
     where
         Self: Sized,
     {
-        if node.kind() == Self::NAME { Some(WorldItems(node)) } else { None }
+        if node.kind() == Self::NAME { Some(DocComment(node)) } else { None }
     }
     fn syntax(&self) -> tree_sitter::Node<'tree> {
         self.0
     }
 }
-///The `comment` node.
+///The `enum_case` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct Comment<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> Comment<'tree> {}
-impl<'tree> super::AstNode<'tree> for Comment<'tree> {
-    const NAME: &'static str = "comment";
+pub struct EnumCase<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> EnumCase<'tree> {}
+impl<'tree> super::AstNode<'tree> for EnumCase<'tree> {
+    const NAME: &'static str = "enum_case";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
     where
         Self: Sized,
     {
-        if node.kind() == Self::NAME { Some(Comment(node)) } else { None }
+        if node.kind() == Self::NAME { Some(EnumCase(node)) } else { None }
     }
     fn syntax(&self) -> tree_sitter::Node<'tree> {
         self.0
     }
 }
-///The `docs` node.
+///The `flags_field` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct Docs<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> Docs<'tree> {}
-impl<'tree> super::AstNode<'tree> for Docs<'tree> {
-    const NAME: &'static str = "docs";
+pub struct FlagsField<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> FlagsField<'tree> {}
+impl<'tree> super::AstNode<'tree> for FlagsField<'tree> {
+    const NAME: &'static str = "flags_field";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
     where
         Self: Sized,
     {
-        if node.kind() == Self::NAME { Some(Docs(node)) } else { None }
+        if node.kind() == Self::NAME { Some(FlagsField(node)) } else { None }
     }
     fn syntax(&self) -> tree_sitter::Node<'tree> {
         self.0
@@ -1929,7 +1544,7 @@ impl<'tree> super::AstNode<'tree> for Docs<'tree> {
 }
 ///The `id` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct Id<'tree>(tree_sitter::Node<'tree>);
+pub struct Id<'tree>(pub(crate) tree_sitter::Node<'tree>);
 impl<'tree> Id<'tree> {}
 impl<'tree> super::AstNode<'tree> for Id<'tree> {
     const NAME: &'static str = "id";
@@ -1943,17 +1558,49 @@ impl<'tree> super::AstNode<'tree> for Id<'tree> {
         self.0
     }
 }
-///The `valid_semver` node.
+///The `string_literal` node.
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub struct ValidSemver<'tree>(tree_sitter::Node<'tree>);
-impl<'tree> ValidSemver<'tree> {}
-impl<'tree> super::AstNode<'tree> for ValidSemver<'tree> {
-    const NAME: &'static str = "valid_semver";
+pub struct StringLiteral<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> StringLiteral<'tree> {}
+impl<'tree> super::AstNode<'tree> for StringLiteral<'tree> {
+    const NAME: &'static str = "string_literal";
     fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
     where
         Self: Sized,
     {
-        if node.kind() == Self::NAME { Some(ValidSemver(node)) } else { None }
+        if node.kind() == Self::NAME { Some(StringLiteral(node)) } else { None }
+    }
+    fn syntax(&self) -> tree_sitter::Node<'tree> {
+        self.0
+    }
+}
+///The `uint` node.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Uint<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> Uint<'tree> {}
+impl<'tree> super::AstNode<'tree> for Uint<'tree> {
+    const NAME: &'static str = "uint";
+    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        if node.kind() == Self::NAME { Some(Uint(node)) } else { None }
+    }
+    fn syntax(&self) -> tree_sitter::Node<'tree> {
+        self.0
+    }
+}
+///The `version` node.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Version<'tree>(pub(crate) tree_sitter::Node<'tree>);
+impl<'tree> Version<'tree> {}
+impl<'tree> super::AstNode<'tree> for Version<'tree> {
+    const NAME: &'static str = "version";
+    fn cast(node: tree_sitter::Node<'tree>) -> Option<Self>
+    where
+        Self: Sized,
+    {
+        if node.kind() == Self::NAME { Some(Version(node)) } else { None }
     }
     fn syntax(&self) -> tree_sitter::Node<'tree> {
         self.0

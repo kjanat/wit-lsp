@@ -66,6 +66,14 @@ pub fn type_definition(
     ws: Workspace,
     reference: hir::ItemReference,
 ) -> Option<Location> {
+    type_metadata(db, ws, reference).map(|meta| meta.definition(db))
+}
+
+pub(super) fn type_metadata(
+    db: &dyn Db,
+    ws: Workspace,
+    reference: hir::ItemReference,
+) -> Option<TypeDefinitionMetadata> {
     let file = ws.file(db, reference.file);
     let scope = file_scopes(db, file)
         .into_iter()
@@ -74,7 +82,6 @@ pub fn type_definition(
         .definitions(db)
         .into_iter()
         .find(|meta| type_reference(db, reference.scope, *meta) == reference)
-        .map(|meta| meta.definition(db))
 }
 
 fn type_reference(
@@ -175,17 +182,20 @@ fn type_resolution(
         }
         let src = file.contents(db);
         let (path, source, alias) = scope_uses(db, ws, index).into_iter().find_map(|item| {
-            item.names()?.iter_use_names_items().find_map(|entry| {
-                let source = entry.name()?;
-                let local = entry.alias_opt().unwrap_or(source);
-                (Ident::from_ast(db, local, src) == name).then(|| {
-                    (
-                        item.path(),
-                        Ident::from_ast(db, source, src),
-                        entry.alias_opt(),
-                    )
+            item.iter_definitions()
+                .next()?
+                .iter_use_names_items()
+                .find_map(|entry| {
+                    let source = entry.name()?;
+                    let local = entry.alias_opt().unwrap_or(source);
+                    (Ident::from_ast(db, local, src) == name).then(|| {
+                        (
+                            item.iter_use_paths().next(),
+                            Ident::from_ast(db, source, src),
+                            entry.alias_opt(),
+                        )
+                    })
                 })
-            })
         })?;
         if binding.is_none() {
             binding = alias.map(|id| Location::new(file.path(db), id.range()));
@@ -203,35 +213,19 @@ fn scope_uses(db: &dyn Db, ws: Workspace, scope: ScopeIndex) -> Vec<ast::UseItem
     let file = ws.file(db, scope.file());
     let ast = crate::queries::parse(db, file);
 
-    match file_scopes(db, file)
+    let body = match file_scopes(db, file)
         .into_iter()
         .find(|item| item.index(db) == scope)
     {
-        Some(ScopeMetadata::World(w)) => {
-            let ptr = w.ptr(db);
-            let node = ast.get(db, ptr);
-            node.body()
-                .into_iter()
-                .flat_map(|body| body.iter_world_items())
-                .filter_map(|item| item.use_item_opt())
-                .collect()
-        }
-        Some(ScopeMetadata::Interface(i)) => {
-            let ptr = i.ptr(db);
-            let node = ast.get(db, ptr);
-            node.body()
-                .into_iter()
-                .flat_map(|body| body.iter_interface_items())
-                .filter_map(|item| item.use_opt())
-                .collect()
-        }
-        Some(ScopeMetadata::InlineInterface(i)) => ast
-            .get(db, i.ptr(db))
-            .iter_interface_items()
-            .filter_map(|item| item.use_opt())
-            .collect(),
-        None => Vec::new(),
-    }
+        Some(ScopeMetadata::World(w)) => ast.get(db, w.ptr(db)).iter_bodies().next(),
+        Some(ScopeMetadata::Interface(i)) => ast.get(db, i.ptr(db)).iter_bodies().next(),
+        Some(ScopeMetadata::InlineInterface(i)) => Some(ast.get(db, i.ptr(db))),
+        None => None,
+    };
+    body.into_iter()
+        .flat_map(|b| b.iter_world_definitions())
+        .filter_map(|item| item.use_item())
+        .collect()
 }
 
 /// Determine the items that have been imported inside a particular world or
@@ -288,10 +282,10 @@ impl Context<'_> {
     }
 
     fn _process(&mut self, node: ast::UseItem<'_>) -> Option<()> {
-        let path = node.path()?;
+        let path = node.iter_use_paths().next()?;
         let interface = self.resolve_path(path)?;
 
-        for use_name in node.names()?.iter_use_names_items() {
+        for use_name in node.iter_definitions().next()?.iter_use_names_items() {
             if let Some((name, item, node)) = self.process_use_name(interface, use_name) {
                 self.insert(name, item, node);
             }
@@ -307,9 +301,7 @@ impl Context<'_> {
         {
             return Some(meta.index(self.db));
         }
-        let name = path
-            .id()
-            .or_else(|| path.fully_qualified_use_path()?.iter_ids().last())?;
+        let name = path.iter_ids().last()?;
         self.emit(UnknownName {
             name: name.utf8_text(self.src).into(),
             location: Location::new(self.path, name.range()),

@@ -143,6 +143,7 @@ impl From<Record> for TypeDefinition {
 pub struct FuncItem {
     pub name: Ident,
     pub index: AnyFuncItemIndex,
+    pub is_async: bool,
     pub docs: Option<Text>,
     pub params: Vector<Parameter>,
     pub return_value: Option<ReturnValue>,
@@ -168,7 +169,14 @@ pub enum Type {
         borrowed: bool,
         ty: Box<Type>,
     },
+    Future(Option<Box<Type>>),
+    Stream(Option<Box<Type>>),
+    Map {
+        key: Builtin,
+        value: Box<Type>,
+    },
     List(Box<Type>),
+    FixedLengthList(Box<Type>, u32),
     Option(Box<Type>),
     Result {
         ok: Option<Box<Type>>,
@@ -348,4 +356,7 @@ pub struct StaticResourceMethod(pub FuncItem);
 pub struct Constructor {
     pub docs: Option<Text>,
     pub params: Vector<Parameter>,
+    /// The explicit result of a fallible constructor. Infallible constructors
+    /// implicitly return the enclosing resource.
+    pub result: Option<Box<Type>>,
 }

@@ -110,7 +110,16 @@ fn rust_type_name(value: &str) -> Ident {
     }
 }
 
-fn ast_node_impl(ident: &Ident, kind: &str) -> TokenStream {
+fn ast_node_impl(ident: &Ident, node: &NodeType) -> TokenStream {
+    let kind = &node.kind;
+    // Supertypes are invisible in the concrete tree. A supertype wraps
+    // the same node as its concrete subtype, including nested supertypes.
+    let matches = if node.subtypes.is_empty() {
+        quote! { node.kind() == Self::NAME }
+    } else {
+        let types = node.subtypes.iter().map(FieldType::type_name);
+        quote! { #( <#types as super::AstNode>::cast(node).is_some() )||* }
+    };
     quote! {
         impl<'tree> super::AstNode<'tree> for #ident<'tree> {
             const NAME: &'static str = #kind;
@@ -119,7 +128,7 @@ fn ast_node_impl(ident: &Ident, kind: &str) -> TokenStream {
             where
                 Self: Sized
             {
-                if node.kind() == Self::NAME {
+                if #matches {
                     Some(#ident(node))
                 } else {
                     None
@@ -136,7 +145,16 @@ fn generate_ast_node(node: &NodeType) -> TokenStream {
     let ident = rust_type_name(kind);
     let doc = format!("The `{kind}` node.");
 
-    let ast_node_impl = ast_node_impl(&ident, kind);
+    let ast_node_impl = ast_node_impl(&ident, node);
+    let downcasts = node.subtypes.iter().map(|subtype| {
+        let name = format_ident!("{}", subtype.kind);
+        let ty = subtype.type_name();
+        quote! {
+            pub fn #name(self) -> Option<#ty<'tree>> {
+                <#ty as super::AstNode>::cast(self.0)
+            }
+        }
+    });
 
     let field_getters = node
         .fields
@@ -154,9 +172,10 @@ fn generate_ast_node(node: &NodeType) -> TokenStream {
     quote! {
         #[doc = #doc]
         #[derive(Debug, Copy, Clone, PartialEq)]
-        pub struct #ident<'tree>(tree_sitter::Node<'tree>);
+        pub struct #ident<'tree>(pub(crate) tree_sitter::Node<'tree>);
 
         impl<'tree> #ident<'tree> {
+            #(#downcasts)*
             #(#field_getters)*
             #(#child_getters)*
         }
@@ -182,17 +201,17 @@ fn generate_helper_trait_impls(ident: &Ident, node: &NodeType) -> TokenStream {
         });
     }
 
-    if node.fields.contains_key("attributes") {
-        tokens.extend(quote! {
-            impl<'tree> super::HasAttr<'tree> for #ident<'tree> {
-                fn attributes(self) -> impl Iterator<Item = Attribute<'tree>> + 'tree {
-                    self.iter_attributes()
-                }
-            }
-        });
-    }
-
     tokens
+}
+
+fn iterator_name(name: &str) -> Ident {
+    if name == "body" {
+        format_ident!("iter_bodies")
+    } else if name.ends_with('s') {
+        format_ident!("iter_{name}")
+    } else {
+        format_ident!("iter_{name}s")
+    }
 }
 
 fn field_getter(field: &Field, name: &str) -> TokenStream {
@@ -205,11 +224,7 @@ fn field_getter(field: &Field, name: &str) -> TokenStream {
     let item_ty = item_types[0].type_name();
 
     if field.multiple {
-        let method_name = if name.ends_with('s') {
-            format_ident!("iter_{name}")
-        } else {
-            format_ident!("iter_{name}s")
-        };
+        let method_name = iterator_name(name);
 
         quote! {
             pub fn #method_name(self) -> impl Iterator<Item=#item_ty<'tree>> {
@@ -244,11 +259,7 @@ fn child_getter(item_ty: &FieldType, multiple: bool, required: bool) -> TokenStr
     let item_ty = rust_type_name(name);
 
     if multiple {
-        let method_name = if name.ends_with('s') {
-            format_ident!("iter_{name}")
-        } else {
-            format_ident!("iter_{name}s")
-        };
+        let method_name = iterator_name(name);
 
         quote! {
             pub fn #method_name(self) -> impl Iterator<Item=#item_ty<'tree>> {
@@ -288,6 +299,12 @@ struct NodeType {
     #[serde(default)]
     fields: BTreeMap<String, Field>,
     children: Option<Field>,
+    #[serde(default)]
+    subtypes: Vec<FieldType>,
+    #[serde(rename = "extra", default)]
+    _extra: bool,
+    #[serde(rename = "root", default)]
+    _root: bool,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -308,307 +325,10 @@ struct FieldType {
 
 impl FieldType {
     fn type_name(&self) -> Ident {
-        if self.named {
-            rust_type_name(&self.kind)
-        } else {
-            TOKENS
-                .iter()
-                .find(|t| t.literal == self.kind)
-                .unwrap()
-                .type_name()
-        }
+        assert!(self.named);
+        rust_type_name(&self.kind)
     }
 }
-
-#[derive(Debug, Copy, Clone, PartialEq)]
-struct Token {
-    /// The literal as it appears in `grammar.js`.
-    literal: &'static str,
-    /// The human-friendly name for this token.
-    name: &'static str,
-    /// What type of token is it?
-    kind: TokenKind,
-}
-
-impl Token {
-    fn type_name(&self) -> Ident {
-        let kind = self.name.to_pascal_case();
-
-        match self.kind {
-            TokenKind::Punctuation => format_ident!("{kind}Symbol"),
-            TokenKind::Keyword => format_ident!("{kind}Keyword"),
-        }
-    }
-}
-
-#[derive(Debug, Copy, Clone, PartialEq)]
-enum TokenKind {
-    Punctuation,
-    Keyword,
-}
-
-const TOKENS: &[Token] = &[
-    Token {
-        literal: "(",
-        name: "open_paren",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: ")",
-        name: "close_paren",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: ",",
-        name: "comma",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: "->",
-        name: "arrow",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: ".",
-        name: "dot",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: "/",
-        name: "slash",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: "///",
-        name: "triple_slash",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: ":",
-        name: "colon",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: ";",
-        name: "semicolon",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: "<",
-        name: "left_angle_bracket",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: "=",
-        name: "equals",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: ">",
-        name: "right_angle_bracket",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: "@",
-        name: "at",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: "_",
-        name: "underscore",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: "as",
-        name: "as",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: "bool",
-        name: "bool",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "borrow",
-        name: "borrow",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: "char",
-        name: "char",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "constructor",
-        name: "constructor",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "enum",
-        name: "enum",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "export",
-        name: "export",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "flags",
-        name: "flags",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "float32",
-        name: "float32",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "float64",
-        name: "float64",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "func",
-        name: "func",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "import",
-        name: "import",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "include",
-        name: "include",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "interface",
-        name: "interface",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "list",
-        name: "list",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "option",
-        name: "option",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "package",
-        name: "package",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "record",
-        name: "record",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "resource",
-        name: "resource",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "result",
-        name: "result",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "s16",
-        name: "s16",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "s32",
-        name: "s32",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "s64",
-        name: "s64",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "s8",
-        name: "s8",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "static",
-        name: "static",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "string",
-        name: "string",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "tuple",
-        name: "tuple",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "type",
-        name: "type",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "u16",
-        name: "u16",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "u32",
-        name: "u32",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "u64",
-        name: "u64",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "u8",
-        name: "u8",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "use",
-        name: "use",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "variant",
-        name: "variant",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "with",
-        name: "with",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "world",
-        name: "world",
-        kind: TokenKind::Keyword,
-    },
-    Token {
-        literal: "{",
-        name: "open_brace",
-        kind: TokenKind::Punctuation,
-    },
-    Token {
-        literal: "}",
-        name: "close_brace",
-        kind: TokenKind::Punctuation,
-    },
-];
 
 #[cfg(test)]
 mod tests {

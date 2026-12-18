@@ -69,6 +69,7 @@ pub struct Jar(
     crate::queries::Package,
     crate::queries::PackageId,
     crate::queries::parse,
+    crate::queries::parsing::parse_cache,
     crate::queries::selection_ranges,
     crate::queries::SourceFile,
     crate::queries::workspace_packages,
