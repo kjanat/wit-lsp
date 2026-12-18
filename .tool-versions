@@ -1,4 +1,4 @@
-github:kjanat/kprint latest
+github:kjanat/kprint 0.68.0
 nodejs               26
 npm                  12
-tombi                latest
+tombi                1.12.0
