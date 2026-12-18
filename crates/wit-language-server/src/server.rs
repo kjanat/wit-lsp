@@ -607,6 +607,9 @@ impl tower_lsp::LanguageServer for LanguageServer {
         params: TextDocumentPositionParams,
     ) -> Result<Option<PrepareRenameResponse>, Error> {
         let snap = self.snapshot().await;
+        if !snap.can_rename() {
+            return Ok(None);
+        }
         let db = snap.wit_db();
         let Some(file) = snap
             .ws
@@ -622,23 +625,29 @@ impl tower_lsp::LanguageServer for LanguageServer {
     async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>, Error> {
         let result = {
             let snap = self.snapshot().await;
-            let db = snap.wit_db();
-            let position = params.text_document_position;
-            let file = snap
-                .ws
-                .lookup_by_path(db, position.text_document.uri.as_str())
-                .ok_or_else(|| Error::invalid_params("The document is not in the workspace"))?;
-            let point = utils::Positions::new(db, file).to_point(position.position)?;
-            crate::ops::rename(
-                db,
-                snap.ws,
-                file,
-                point,
-                &params.new_name,
-                &snap.open,
-                snap.versioned_edits,
-            )
-            .map(Some)
+            if !snap.can_rename() {
+                Err(Error::invalid_params(
+                    "Save or reopen the out-of-sync document before renaming",
+                ))
+            } else {
+                let db = snap.wit_db();
+                let position = params.text_document_position;
+                let file = snap
+                    .ws
+                    .lookup_by_path(db, position.text_document.uri.as_str())
+                    .ok_or_else(|| Error::invalid_params("The document is not in the workspace"))?;
+                let point = utils::Positions::new(db, file).to_point(position.position)?;
+                crate::ops::rename(
+                    db,
+                    snap.ws,
+                    file,
+                    point,
+                    &params.new_name,
+                    &snap.open,
+                    snap.versioned_edits,
+                )
+                .map(Some)
+            }
         };
         if let Err(error) = &result {
             let message = format!("Rename failed: {}", error.message);
@@ -936,6 +945,12 @@ struct Snapshot {
 }
 
 impl Snapshot {
+    // Even a file with no known references may have gained its first one
+    // in the edit we rejected. Check before resolving the cursor or bindings.
+    fn can_rename(&self) -> bool {
+        self.open.values().all(|doc| doc.synchronized)
+    }
+
     fn db(&self) -> &dyn crate::Db {
         &*self.db
     }

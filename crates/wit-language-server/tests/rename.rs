@@ -435,3 +435,51 @@ async fn rejected_changes_block_rename_until_an_authoritative_save() {
     let edit = request(&mut server, "textDocument/rename", params).await;
     assert_eq!(edit["documentChanges"][0]["textDocument"]["version"], 3);
 }
+
+#[tokio::test]
+async fn stale_buffer_with_no_previous_references_blocks_workspace_rename() {
+    let (mut server, mut socket) = wit_language_server::service();
+    initialize(&mut server).await;
+    let a = "file:///types.wit";
+    let b = "file:///consumer.wit";
+    let types = "interface types { type value = u32; }";
+    let consumer = "interface consumer { type local = u32; }";
+    open(&mut server, a, types).await;
+    open(&mut server, b, consumer).await;
+
+    let invalid = json!({"line": 99, "character": 0});
+    notify(&mut server, "textDocument/didChange", json!({
+        "textDocument":{"uri":b, "version":2},
+        "contentChanges":[{"range":{"start":invalid,"end":invalid}, "text":"use types.{value};"}]
+    })).await;
+    for (uri, src, name) in [(a, types, "value"), (b, consumer, "local")] {
+        let mut params =
+            json!({"textDocument":{"uri":uri}, "position":position(src, src.find(name).unwrap())});
+        assert_eq!(
+            request(&mut server, "textDocument/prepareRename", params.clone()).await,
+            Value::Null
+        );
+        params["newName"] = json!("renamed");
+        assert!(
+            rejected_rename(&mut server, &mut socket, params)
+                .await
+                .contains("out-of-sync")
+        );
+    }
+
+    let updated = "interface consumer { use types.{value}; type local = value; }";
+    notify(
+        &mut server,
+        "textDocument/didChange",
+        json!({
+            "textDocument":{"uri":b, "version":3},
+            "contentChanges":[{"text":updated}]
+        }),
+    )
+    .await;
+    let edits = request(&mut server,"textDocument/rename",json!({
+        "textDocument":{"uri":a}, "position":position(types, types.find("value").unwrap()), "newName":"renamed"
+    })).await;
+    assert_eq!(edits["changes"][a].as_array().unwrap().len(), 1);
+    assert_eq!(edits["changes"][b].as_array().unwrap().len(), 2);
+}

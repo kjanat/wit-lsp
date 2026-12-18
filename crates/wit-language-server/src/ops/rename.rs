@@ -74,14 +74,6 @@ pub fn rename(
         if ranges.is_empty() {
             continue;
         }
-        if open
-            .get(path.raw_path(db).as_str())
-            .is_some_and(|doc| !doc.synchronized)
-        {
-            return Err(Error::invalid_params(
-                "Save or reopen the out-of-sync document before renaming",
-            ));
-        }
         ranges.sort_by_key(|range| range.start_byte);
         edits.insert(path.raw_path(db).to_string(), ranges);
     }
