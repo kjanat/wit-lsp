@@ -2,9 +2,9 @@
 name        = "tree-sitter-wit"
 version     = "0.0.1"
 edition     = "2024"
+description = "WIT grammar for Tree-sitter"
 license     = "MIT"
 publish     = false
-description = "WIT grammar for Tree-sitter"
 
 [dependencies]
 tree-sitter = { workspace = true }

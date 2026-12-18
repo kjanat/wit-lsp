@@ -1,0 +1,46 @@
+#:schema https://dprint.kjanat.dev/schemas/v0.json
+#
+
+plugins  = ["npm:@dprint/json@0.25.2", "npm:dprint-plugin-yaml@0.6.0", "https://plugins.dprint.dev/kjanat/tombi-0.2.1.wasm"]
+excludes = [
+  "**/*.snap",
+  "**/*.snap.new",
+  "**/*.vsix",
+  "**/*generated*",
+  "**/.vscode-test/**",
+  "**/dist/**",
+  "**/node_modules/**",
+  "**/out/**",
+  "**/package-lock.json",
+  "**/target/**",
+  "Cargo.lock",
+  "crates/wit-compiler/src/diagnostics/all.rs",
+  "crates/wit-compiler/src/diagnostics/diagnostics.json",
+  "crates/wit-language-server/src/code_actions/all.rs",
+  "public/**",
+  "vendor/tree-sitter-wit/src/node-types.json"
+]
+
+[json]
+useTabs     = false
+indentWidth = 4
+
+[[json.overrides]]
+files   = [".vscode/{tasks,launch}.json", "**/tsconfig.json"]
+useTabs = true
+
+[[json.overrides]]
+files       = [".vscode/extensions.json", "**/package.json", "**/diagnostics.json"]
+indentWidth = 2
+
+[yaml]
+printWidth = 160
+
+[exec]
+cwd      = "${configDir}"
+cacheKey = "1"
+timeout  = 30
+
+[[exec.commands]]
+command = "rustfmt --edition 2024"
+exts    = ["rs"]
