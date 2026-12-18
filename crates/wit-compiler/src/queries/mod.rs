@@ -17,7 +17,7 @@ pub use self::{
         enclosing_scope, imported_types, resolve_imported_type, resolve_imported_type_binding,
         resolve_type, resolve_type_binding, top_level_names, type_definition, visible_types,
     },
-    parsing::{Ast, parse},
+    parsing::{Ast, SourceEdit, parse},
     paths::{resolve_use_path, resolve_use_path_binding},
     selection::selection_ranges,
     workspace::{

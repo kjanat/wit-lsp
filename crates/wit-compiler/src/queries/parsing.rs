@@ -15,6 +15,67 @@ pub(crate) fn parse_cache(_db: &dyn Db, _file: SourceFile) -> Mutex<Option<(Text
     Mutex::default()
 }
 
+/// A private copy of the buffer and its raw tree. Dropping an invalid batch
+/// leaves both the stored text and the incremental parse cache untouched.
+pub struct SourceEdit {
+    file: SourceFile,
+    text: String,
+    tree: Option<Tree>,
+}
+
+impl SourceFile {
+    pub fn edit(self, db: &dyn Db) -> SourceEdit {
+        let src = self.contents(db);
+        let previous = parse_cache(db, self).lock().unwrap().clone();
+        let tree = previous.map(|(old, mut tree)| {
+            // A save or disk update may have replaced the text since the last query.
+            if old != *src {
+                tree.edit_to(&old, src);
+            }
+            tree
+        });
+        SourceEdit {
+            file: self,
+            text: src.to_string(),
+            tree,
+        }
+    }
+}
+
+impl SourceEdit {
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The range is relative to the buffer after all preceding replacements.
+    pub fn replace_range(&mut self, range: tree_sitter::Range, replacement: &str) {
+        self.text
+            .replace_range(range.start_byte..range.end_byte, replacement);
+        if let Some(tree) = &mut self.tree {
+            tree.edit_range(range, replacement);
+        }
+    }
+
+    pub fn replace_all(&mut self, text: String) {
+        if let Some(tree) = &mut self.tree
+            && self.text != text
+        {
+            tree.edit_to(&self.text, &text);
+        }
+        self.text = text;
+    }
+
+    pub fn commit(self, db: &mut dyn Db) {
+        let text = Text::from(self.text);
+        self.file.set_contents(db).to(text.clone());
+        // Publish the edited hint after the Salsa write, without holding the
+        // cache lock across a revision change. The next parse remains lazy.
+        if let Some(tree) = self.tree {
+            *parse_cache(db, self.file).lock().unwrap() = Some((text, tree));
+        }
+    }
+}
+
 /// Parse a [`SourceFile`] into an [`Ast`], emitting any [`SyntaxError`]s as
 /// they occur.
 #[salsa::tracked]
@@ -194,6 +255,81 @@ mod tests {
             second(after),
             "Tree-sitter should reuse the second record"
         );
+    }
+
+    #[test]
+    fn distant_edits_reuse_intervening_records_even_across_notifications() {
+        use crate::queries::LineNumbers;
+
+        fn replace(batch: &mut SourceEdit, needle: &str, replacement: &str) {
+            let start_byte = batch.text().find(needle).unwrap();
+            let end_byte = start_byte + needle.len();
+            let lines = LineNumbers::for_text(batch.text().into());
+            batch.replace_range(
+                tree_sitter::Range {
+                    start_byte,
+                    end_byte,
+                    start_point: lines.point(start_byte).unwrap(),
+                    end_point: lines.point(end_byte).unwrap(),
+                },
+                replacement,
+            );
+        }
+
+        let src = "interface i { record first { x: u32 } record middle { y: string } record last { z: bool } }";
+        for separate_batches in [false, true] {
+            let mut db = Compiler::default();
+            let path = FilePath::new(&db, "edits.wit".into());
+            let file = SourceFile::new(&db, path, src.into());
+            let before = parse(&db, file).tree(&db).clone();
+            let mut batch = file.edit(&db);
+            replace(&mut batch, "u32", "list<u32>\r\n");
+            if separate_batches {
+                batch.commit(&mut db);
+                batch = file.edit(&db);
+            }
+            replace(&mut batch, "bool", "u8");
+            batch.commit(&mut db);
+
+            let after = parse(&db, file).tree(&db);
+            let expected = src.replace("u32", "list<u32>\r\n").replace("bool", "u8");
+            assert_eq!(file.contents(&db), &expected);
+            assert_eq!(after, &Tree::parse(&expected));
+            let middle = |tree: &Tree| {
+                tree.iter()
+                    .filter(|n| n.kind() == "record_item")
+                    .nth(1)
+                    .unwrap()
+                    .id()
+            };
+            assert_eq!(
+                middle(&before),
+                middle(after),
+                "separate batches: {separate_batches}"
+            );
+        }
+    }
+
+    #[test]
+    fn ranged_edits_follow_unparsed_full_replacements() {
+        let mut db = Compiler::default();
+        let path = FilePath::new(&db, "mixed.wit".into());
+        let file = SourceFile::new(&db, path, "interface i { type t = u32; }".into());
+        parse(&db, file);
+        file.set_contents(&mut db)
+            .to("// saved\r\ninterface i { type t = u32; }".into());
+        let mut batch = file.edit(&db);
+        batch.replace_all("// saved\r\ninterface i { type t = list<u32>; }".into());
+        let range = Tree::parse(batch.text())
+            .iter()
+            .find(|n| n.kind() == "u32")
+            .unwrap()
+            .range();
+        batch.replace_range(range, "string");
+        batch.commit(&mut db);
+        let expected = "// saved\r\ninterface i { type t = list<string>; }";
+        assert_eq!(file.contents(&db), expected);
+        assert_eq!(parse(&db, file).tree(&db), &Tree::parse(expected));
     }
 
     #[test]

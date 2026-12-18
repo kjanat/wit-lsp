@@ -341,27 +341,25 @@ impl tower_lsp::LanguageServer for LanguageServer {
 
         // Each range refers to the result of the preceding change. Commit
         // the text and version only after the entire batch is valid.
-        let mut updated: Option<String> = None;
-        for TextDocumentContentChangeEvent { range, text, .. } in params.content_changes {
+        let mut batch = file.edit(db);
+        for (index, change) in params.content_changes.into_iter().enumerate() {
+            let TextDocumentContentChangeEvent { range, text, .. } = change;
             let Some(range) = range else {
-                updated = Some(text);
+                batch.replace_all(text);
                 continue;
             };
-            let positions = match &updated {
-                Some(buffer) => utils::Positions::for_text(buffer),
-                None => utils::Positions::new(db, file),
+            let positions = if index == 0 {
+                utils::Positions::new(db, file)
+            } else {
+                utils::Positions::for_text(batch.text())
             };
             let Ok(bytes) = positions.to_range(range) else {
                 tracing::warn!(path, ?range, "Ignoring invalid document change");
                 return;
             };
-            updated
-                .get_or_insert_with(|| file.contents(db).to_string())
-                .replace_range(bytes.start_byte..bytes.end_byte, &text);
+            batch.replace_range(bytes, &text);
         }
-        if let Some(text) = updated {
-            ws.update(db, path, text);
-        }
+        batch.commit(db);
         state
             .open
             .insert(path.to_owned(), params.text_document.version);

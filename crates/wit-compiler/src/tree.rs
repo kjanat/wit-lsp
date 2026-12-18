@@ -8,8 +8,7 @@ use crate::{Text, ast::AstNode, traverse::Order};
 #[derive(Debug, Clone)]
 pub struct Tree(pub tree_sitter::Tree);
 
-/// Represent all changes since the last parse as one replacement. Edits can
-/// arrive faster than queries, and full-document updates have no range.
+/// Infer a replacement only when a caller supplied full text without a range.
 fn input_edit(old: &str, new: &str) -> InputEdit {
     let common = old
         .bytes()
@@ -55,6 +54,21 @@ impl Tree {
         Self::parse_incremental(&src.into(), &mut None)
     }
 
+    pub(crate) fn edit_range(&mut self, range: Range, replacement: &str) {
+        self.0.edit(&InputEdit {
+            start_byte: range.start_byte,
+            old_end_byte: range.end_byte,
+            new_end_byte: range.start_byte + replacement.len(),
+            start_position: range.start_point,
+            old_end_position: range.end_point,
+            new_end_position: advance(range.start_point, replacement),
+        });
+    }
+
+    pub(crate) fn edit_to(&mut self, old: &str, new: &str) {
+        self.0.edit(&input_edit(old, new));
+    }
+
     pub(crate) fn parse_incremental(src: &Text, previous: &mut Option<(Text, Tree)>) -> Tree {
         let mut parser = Parser::new();
         let lang = tree_sitter_wit::LANGUAGE.into();
@@ -64,7 +78,7 @@ impl Tree {
 
         let old_tree = previous.as_mut().map(|(old, tree)| {
             if old != src {
-                tree.0.edit(&input_edit(old, src));
+                tree.edit_to(old, src);
             }
             &tree.0
         });
