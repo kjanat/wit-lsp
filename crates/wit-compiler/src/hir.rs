@@ -143,6 +143,7 @@ impl From<Record> for TypeDefinition {
 pub struct FuncItem {
     pub name: Ident,
     pub index: AnyFuncItemIndex,
+    pub is_async: bool,
     pub docs: Option<Text>,
     pub params: Vector<Parameter>,
     pub return_value: Option<ReturnValue>,
@@ -175,6 +176,7 @@ pub enum Type {
         value: Box<Type>,
     },
     List(Box<Type>),
+    FixedLengthList(Box<Type>, u32),
     Option(Box<Type>),
     Result {
         ok: Option<Box<Type>>,

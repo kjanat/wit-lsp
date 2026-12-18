@@ -176,16 +176,13 @@ pub(crate) fn lower_func_definition(
     let ctx = Context::new(db, ws, ptr);
     let node = ctx.get(ptr);
 
-    let ty = node.func_type()?;
-    let (params, return_value) = lower_func_ty(ctx, ty)?;
-
-    Some(hir::FuncItem {
-        name: meta.name(db),
-        index: AnyFuncItemIndex::Standalone(meta.index(db)),
-        docs: node.docs(ctx.src),
-        params,
-        return_value,
-    })
+    lower_func_ty(
+        ctx,
+        node.func_type()?,
+        meta.name(db),
+        AnyFuncItemIndex::Standalone(meta.index(db)),
+        node.docs(ctx.src),
+    )
 }
 
 #[derive(Copy, Clone)]
@@ -224,7 +221,10 @@ impl<'db> Context<'db> {
 fn lower_func_ty(
     ctx: Context<'_>,
     ty: ast::FuncType<'_>,
-) -> Option<(Vector<hir::Parameter>, Option<hir::ReturnValue>)> {
+    name: Ident,
+    index: AnyFuncItemIndex,
+    docs: Option<Text>,
+) -> Option<hir::FuncItem> {
     let params = ty.iter_param_lists().next()?;
     let params = lower_params(ctx, params)?;
 
@@ -233,7 +233,14 @@ fn lower_func_ty(
         .next()
         .and_then(|ret| lower_return_value(ctx, ret));
 
-    Some((params, return_value))
+    Some(hir::FuncItem {
+        name,
+        index,
+        docs,
+        is_async: ty.syntax().child(0).is_some_and(|n| n.kind() == "async"),
+        params,
+        return_value,
+    })
 }
 
 fn lower_return_value(ctx: Context<'_>, node: ast::ResultList<'_>) -> Option<hir::ReturnValue> {
@@ -511,17 +518,14 @@ pub(crate) fn lower_method(
     let ctx = Context::new(db, ws, ptr);
     let node = ctx.get(ptr);
 
-    let (params, return_value) = lower_func_ty(ctx, node.func_type()?)?;
-
-    let item = hir::FuncItem {
-        name: meta.name(db),
-        docs: node.docs(ctx.src),
-        index: AnyFuncItemIndex::Method(meta.index(db)),
-        params,
-        return_value,
-    };
-
-    Some(hir::ResourceMethod(item))
+    lower_func_ty(
+        ctx,
+        node.func_type()?,
+        meta.name(db),
+        AnyFuncItemIndex::Method(meta.index(db)),
+        node.docs(ctx.src),
+    )
+    .map(hir::ResourceMethod)
 }
 
 #[salsa::tracked]
@@ -535,17 +539,14 @@ pub(crate) fn lower_static_method(
     let ctx = Context::new(db, ws, ptr);
     let node = ctx.get(ptr);
 
-    let (params, return_value) = lower_func_ty(ctx, node.iter_func_types().next()?)?;
-
-    let item = hir::FuncItem {
-        name: meta.name(db),
-        docs: node.docs(ctx.src),
-        index: AnyFuncItemIndex::StaticMethod(meta.index(db)),
-        params,
-        return_value,
-    };
-
-    Some(hir::StaticResourceMethod(item))
+    lower_func_ty(
+        ctx,
+        node.iter_func_types().next()?,
+        meta.name(db),
+        AnyFuncItemIndex::StaticMethod(meta.index(db)),
+        node.docs(ctx.src),
+    )
+    .map(hir::StaticResourceMethod)
 }
 
 #[salsa::tracked]
@@ -780,7 +781,20 @@ fn resolve_result(ctx: Context<'_>, result: ast::Result_<'_>) -> Option<hir::Typ
 fn resolve_list(ctx: Context<'_>, list: ast::List<'_>) -> Option<hir::Type> {
     let element = list.ty()?;
     let element = lower_type(ctx, element)?;
-    Some(hir::Type::List(Box::new(element)))
+    let Some(size) = list.iter_sizes().next() else {
+        return Some(hir::Type::List(Box::new(element)));
+    };
+    match size.utf8_text(ctx.src).parse::<u32>() {
+        Ok(len) => Some(hir::Type::FixedLengthList(Box::new(element), len)),
+        Err(_) => {
+            let diag = SyntaxError {
+                location: Location::new(ctx.path(), size.range()),
+                rule: Some("list size".into()),
+            };
+            Diagnostics::push(ctx.db, diag.into());
+            Some(hir::Type::Error)
+        }
+    }
 }
 
 fn resolve_builtin(name: &str) -> Option<hir::Builtin> {
@@ -1071,9 +1085,42 @@ mod tests {
     }
 
     #[test]
-    fn lower_future_stream_and_map_payloads() {
+    fn async_qualifier_is_preserved_on_functions_and_methods() {
+        for qualifier in ["", "async "] {
+            let db = Compiler::default();
+            let path = FilePath::new(&db, "async.wit".into());
+            let src = format!(
+                "interface i {{ f: {qualifier}func(); resource r {{
+                m: {qualifier}func(); s: static {qualifier}func();
+            }} }}"
+            );
+            let file = SourceFile::new(&db, path, src.into());
+            let ws = Workspace::new(&db, OrdMap::unit(path, file));
+            let pkg = crate::queries::workspace_packages(&db, ws)[0];
+            let lowered = lower_package(&db, ws, pkg);
+            assert!(crate::diagnostics::check_all(&db, ws).is_empty());
+            let items = &lowered.interfaces.values().next().unwrap().items;
+            let hir::InterfaceItem::Func(f) = &items[0] else {
+                panic!("expected function")
+            };
+            let hir::InterfaceItem::Type(hir::TypeDefinition::Resource(r)) = &items[1] else {
+                panic!("expected resource")
+            };
+            for func in [f, &r.methods[0].0, &r.static_methods[0].0] {
+                assert_eq!(func.is_async, !qualifier.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn lower_container_types() {
         use hir::{Builtin, Type};
         for (ty, expected) in [
+            ("list<u8>", Type::List(Box::new(Type::Builtin(Builtin::U8)))),
+            (
+                "list<u8, 4>",
+                Type::FixedLengthList(Box::new(Type::Builtin(Builtin::U8)), 4),
+            ),
             ("future", Type::Future(None)),
             ("stream", Type::Stream(None)),
             (
