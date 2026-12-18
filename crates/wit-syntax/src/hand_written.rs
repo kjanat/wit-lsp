@@ -21,14 +21,24 @@ impl<'tree> AstNode<'tree> for Comment<'tree> {
     }
 }
 
-/// Documentation comments are extras preceding the item in the upstream CST.
+/// Documentation comments in reverse source order, including those after a gate.
 pub fn doc_comments(mut node: Node<'_>) -> impl Iterator<Item = Node<'_>> {
     if node.kind() == "func_item"
         && let Some(parent) = node.parent().filter(|n| n.kind() == "resource_method")
     {
         node = parent;
     }
-    std::iter::successors(node.prev_sibling(), |n| n.prev_sibling())
+    // Top-level gates are inside the declaration. A doc comment between
+    // the gate and the keyword is therefore a child, not a sibling.
+    let keyword = matches!(node.kind(), "interface_item" | "world_item")
+        .then(|| crate::children(node).find(|n| matches!(n.kind(), "interface" | "world")))
+        .flatten();
+    let leading =
+        std::iter::successors(keyword.and_then(|n| n.prev_sibling()), |n| n.prev_sibling());
+    leading
+        .chain(std::iter::successors(node.prev_sibling(), |n| {
+            n.prev_sibling()
+        }))
         .filter(|n| GateItem::cast(*n).is_none() && n.kind() != "external_id")
         .take_while(|n| n.child_by_field_name("doc").is_some())
 }

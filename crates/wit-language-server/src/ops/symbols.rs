@@ -110,7 +110,9 @@ fn collect(
                     .join(" ")
             });
         let mut range = node.range();
-        if let Some(first) = wit_compiler::ast::doc_comments(node).last() {
+        if let Some(first) = wit_compiler::ast::doc_comments(node).last()
+            && first.start_byte() < range.start_byte
+        {
             range.start_byte = first.start_byte();
             range.start_point = first.start_position();
         }

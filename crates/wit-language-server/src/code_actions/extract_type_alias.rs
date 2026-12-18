@@ -38,21 +38,24 @@ pub(crate) fn extract_type_alias_action(ctx: &CodeActionContext<'_>) -> Option<A
     // Inserting between them and the item would attach them to the new alias.
     let first = std::iter::successors(parent_item.prev_sibling(), |n| n.prev_sibling())
         .take_while(|n| {
-            n.child_by_field_name("doc").is_some()
+            ast::Comment::cast(*n).is_some()
                 || ast::GateItem::cast(*n).is_some()
                 || n.kind() == "external_id"
         })
+        // Look through ordinary comments for gates without moving the
+        // insertion point ahead of unrelated comments on preceding items.
+        .filter(|n| ast::Comment::cast(*n).is_none() || n.child_by_field_name("doc").is_some())
         .last()
         .unwrap_or(parent_item);
     let start_byte = first.start_byte();
     let derived_name: String = type_alias_name(ty, ctx.src());
     let type_definition = ty.utf8_text(ctx.src());
-    let prefix = &ctx.src()[start_byte - first.start_position().column..start_byte];
+    let prefix = ctx.src()[..start_byte].rsplit(['\r', '\n']).next().unwrap();
     let indentation = if prefix.trim().is_empty() { prefix } else { "" };
-    let newline = if ctx.src().contains("\r\n") {
-        "\r\n"
-    } else {
-        "\n"
+    let newline = match ctx.src().find(['\r', '\n']).map(|i| &ctx.src()[i..]) {
+        Some(s) if s.starts_with("\r\n") => "\r\n",
+        Some(s) if s.starts_with('\r') => "\r",
+        _ => "\n",
     };
 
     let mut builder = TextEdit::builder();
@@ -79,6 +82,10 @@ fn type_alias_name(ty: ast::Ty<'_>, src: &str) -> String {
             text.push('-');
         }
 
+        // The size in list<T, N> cannot start a WIT identifier component.
+        if piece.starts_with(|c: char| c.is_ascii_digit()) {
+            text.push_str("size");
+        }
         text.push_str(piece);
     }
 
@@ -98,6 +105,26 @@ mod tests {
             let ty = tree.iter().find_map(ast::Ty::cast).unwrap();
             assert_eq!(type_alias_name(ty, &src), "list-list-u32", "{comment}");
         }
+    }
+
+    code_action_test! {
+        name: sized_list_after_commented_gate,
+        code_action: extract_type_alias_action,
+        before: {
+            "file.wit": r#"
+                interface x {
+                    @since(version = 1.0.0) /* explanation */ f: func(x: list< /* HERE */ list<u8, 4>>);
+                }
+            "#,
+        },
+        after: {
+            "file.wit": r#"
+                interface x {
+                    type list-list-u8-size4 = list< /* HERE */ list<u8, 4>>;
+                    @since(version = 1.0.0) /* explanation */ f: func(x: list-list-u8-size4);
+                }
+            "#,
+        },
     }
 
     code_action_test! {

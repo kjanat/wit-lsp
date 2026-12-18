@@ -33,6 +33,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn documentation_after_top_level_gates() {
+        let mut parser = tree_sitter::Parser::new();
+        parser
+            .set_language(&tree_sitter_wit::LANGUAGE.into())
+            .unwrap();
+        for keyword in ["world", "interface"] {
+            let src = format!("/// Before\n@since(version = 1.0.0)\n/// After\n{keyword} i {{}}");
+            let tree = parser.parse(&src, None).unwrap();
+            assert!(!tree.root_node().has_error());
+            let item = SourceFile::cast(tree.root_node())
+                .unwrap()
+                .iter_package_items()
+                .next()
+                .unwrap();
+            assert_eq!(item.docs(&src).as_deref(), Some("Before\nAfter"));
+        }
+    }
+
+    #[test]
     fn nested_supertypes_retain_the_concrete_node() {
         let src = "/// Interface documentation\ninterface example {}";
         let mut parser = tree_sitter::Parser::new();
