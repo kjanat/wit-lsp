@@ -359,33 +359,30 @@ impl tower_lsp::LanguageServer for LanguageServer {
 
         // Each range refers to the result of the preceding change. Publish
         // the text and edited tree only after the entire batch is valid.
-        let mut batch = file.edit(db);
-        let changes = params
-            .content_changes
-            .into_iter()
-            .skip(replacement.unwrap_or(0));
-        for (index, change) in changes.enumerate() {
-            let TextDocumentContentChangeEvent { range, text, .. } = change;
-            let Some(range) = range else {
-                batch.replace_all(text);
-                continue;
-            };
-            let positions = if index == 0 {
-                utils::Positions::new(db, file)
-            } else {
-                utils::Positions::for_text(batch.text())
-            };
-            let Ok(bytes) = positions.to_range(range) else {
-                tracing::warn!(
-                    path,
-                    ?range,
-                    "Invalid document change, waiting for full text"
-                );
-                return;
-            };
-            batch.replace_range(bytes, &text);
+        {
+            let mut batch = file.edit(db);
+            let changes = params
+                .content_changes
+                .into_iter()
+                .skip(replacement.unwrap_or(0));
+            for change in changes {
+                let TextDocumentContentChangeEvent { range, text, .. } = change;
+                let Some(range) = range else {
+                    batch.replace_all(text);
+                    continue;
+                };
+                let Ok(bytes) = utils::Positions::for_edit(&batch).byte_range(range) else {
+                    tracing::warn!(
+                        path,
+                        ?range,
+                        "Invalid document change, waiting for full text"
+                    );
+                    return;
+                };
+                batch.replace_range(bytes, &text);
+            }
+            batch.commit();
         }
-        batch.commit(db);
         state.open.get_mut(path).unwrap().synchronized = true;
         drop(state);
         self.refresh_analysis().await;
@@ -841,7 +838,7 @@ impl State {
             .filter(|path| !self.open.contains_key(path) && !files.contains_key(path))
             .collect();
         for path in obsolete {
-            ws.remove(self.wit_db(), &path);
+            self.discard_file(&path);
         }
         for (path, text) in files {
             self.apply_disk(&path, Some(text));
@@ -877,7 +874,19 @@ impl State {
                     ws.update(self.wit_db(), path, text);
                 }
             }
-            None => ws.remove(self.wit_db(), path),
+            None => self.discard_file(path),
+        }
+    }
+
+    fn discard_file(&mut self, path: &str) {
+        let ws = self.ws;
+        let db = self.wit_db();
+        if let Some(file) = ws.lookup_by_path(db, path) {
+            // The server owns this input. Removing it from the workspace alone
+            // leaves both its text and its last memoized AST alive in Salsa.
+            file.set_contents(db).to("".into());
+            wit_compiler::queries::parse(db, file);
+            ws.remove(db, path);
         }
     }
 
@@ -983,5 +992,29 @@ impl Snapshot {
 
     fn wit_db(&self) -> &dyn wit_compiler::Db {
         self.db().as_wit()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn discarded_documents_release_their_source_text() {
+        let mut state = State::default();
+        for n in 0..16 {
+            let path = format!("untitled:{n}.wit");
+            let src: Arc<str> = format!("interface i{n} {{}}").into();
+            let original = Arc::downgrade(&src);
+            let ws = state.ws;
+            ws.update(state.wit_db(), &path, wit_compiler::Text::new(src));
+            let file = ws.lookup_by_path(&state.db, &path).unwrap();
+            wit_compiler::queries::parse(&state.db, file);
+            assert!(original.upgrade().is_some());
+            state.apply_disk(&path, None);
+            assert!(ws.lookup_by_path(&state.db, &path).is_none());
+            assert!(original.upgrade().is_none());
+        }
     }
 }
