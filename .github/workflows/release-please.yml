@@ -11,16 +11,29 @@ env:
   RUST_BACKTRACE: 1
 
 jobs:
+  token:
+    name: Acquire beepboop token
+    runs-on: ubuntu-slim
+    outputs:
+      token: ${{ steps.beepboop.outputs.token }}
+    steps:
+      - uses: kjanat/beepboop/actions/token@v1
+        id: beepboop
+        with:
+          permission-contents: write
+          permission-pull-requests: write
+
   release:
     name: Create Release
-    if: github.repository_owner == 'Michael-F-Bryan'
+    needs: token
+    if: github.repository_owner == 'kjanat'
     runs-on: ubuntu-latest
     env: { REPOSITORY_URL: "${{ github.repositoryUrl }}" }
     steps:
       - name: Install release-please
-        run: npm install --global release-please@17.11.2
+        run: npm install --global release-please@17.13.0
       - name: Update the Release PR
-        env: &token { GITHUB_TOKEN: "${{ secrets.RELEASE_PLEASE_GH_TOKEN }}" }
+        env: &token { GITHUB_TOKEN: "${{ needs.token.outputs.token }}" }
         run: release-please release-pr
           --debug
           --repo-url="${REPOSITORY_URL}"
@@ -41,10 +54,11 @@ jobs:
 
   publish-to-crates-io:
     name: Publish to crates.io (if necessary)
-    if: github.repository_owner == 'Michael-F-Bryan'
+    if: false
     runs-on: ubuntu-latest
     needs:
       - release
+      - token
     concurrency: release-please-publish-crates-io
     cache-mode: write-only
     steps:
@@ -62,8 +76,10 @@ jobs:
 
   publish-vscode-plugin:
     name: Publish the VS Code plugin (${{ matrix.target }})
-    if: startsWith(github.ref, 'refs/tags/vscode-plugin-v') && github.repository_owner == 'Michael-F-Bryan'
+    if: false
+    # startsWith(github.ref, 'refs/tags/vscode-plugin-v') && github.repository_owner == 'kjanat'
     runs-on: ${{ matrix.runner }}
+    needs: token
     strategy:
       matrix:
         include:
@@ -100,7 +116,7 @@ jobs:
       - name: Upload the vsix file to the GitHub Release
         run: gh release upload "${TAG_NAME#refs/tags/}" ./*.vsix
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_PLEASE_GH_TOKEN }}
+          GITHUB_TOKEN: ${{ needs.token.outputs.token }}
           TAG_NAME: ${{ github.ref }}
       - name: Publish
         run: npx @vscode/vsce publish --no-update-package-json --target='${{ matrix.target }}'
@@ -109,7 +125,7 @@ jobs:
 
   upload-language-server-artifacts:
     name: Upload the Language Server binary (${{ matrix.target }})
-    if: startsWith(github.ref, 'refs/tags/wit-language-server-v') && github.repository_owner == 'Michael-F-Bryan'
+    if: startsWith(github.ref, 'refs/tags/wit-language-server-v') && github.repository_owner == 'kjanat'
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -132,13 +148,16 @@ jobs:
         uses: taiki-e/install-action@v2
         with: { tool: cargo-dist }
       - name: Record the Tag Name
-        run: echo "TAG_NAME=${TAG_NAME#refs/tags/}" >> "${GITHUB_ENV}"
+        run: echo "TAG_NAME=${TAG_NAME#refs/tags/}" >>"${GITHUB_ENV}"
       - name: Compile
         run: cargo build --workspace --verbose --profile=dist
       - name: Generate the Archive
-        run: cargo dist --verbose=info --target='${{ matrix.target }}' --tag="${TAG_NAME}"
+        run: cargo dist --verbose=info --target='${{ matrix.target }}' --tag='${{ env.TAG_NAME }}'
       - name: Upload Release Artifacts
+        env: &ghToken
+          GH_TOKEN: ${{ needs.token.outputs.token }}
         run: rm -rf ./target/distrib/source.*;
           gh release upload "${TAG_NAME}" target/distrib/wit-language-server*
       - name: Mark this as the latest release
+        env: *ghToken
         run: gh release edit --latest "${TAG_NAME}"
