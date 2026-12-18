@@ -48,7 +48,7 @@ pub(crate) fn extract_type_alias_action(ctx: &CodeActionContext<'_>) -> Option<A
         .last()
         .unwrap_or(parent_item);
     let start_byte = first.start_byte();
-    let derived_name: String = type_alias_name(ty, ctx.src());
+    let derived_name = unused_alias_name(parent_item.parent()?, ty, ctx.src());
     let type_definition = ty.utf8_text(ctx.src());
     let prefix = ctx.src()[..start_byte].rsplit(['\r', '\n']).next().unwrap();
     let indentation = if prefix.trim().is_empty() { prefix } else { "" };
@@ -66,6 +66,24 @@ pub(crate) fn extract_type_alias_action(ctx: &CodeActionContext<'_>) -> Option<A
     builder.replace(ty.syntax().byte_range(), derived_name);
 
     Some(Action::refactor("Extract Type Alias").modify(ctx.path(), builder.finish()))
+}
+
+fn unused_alias_name(body: tree_sitter::Node<'_>, ty: ast::Ty<'_>, src: &str) -> String {
+    // Include imports and references so introducing the alias cannot shadow
+    // an existing binding, including one spelled with a percent escape.
+    let used: std::collections::HashSet<_> = wit_compiler::traverse::tokens(body)
+        .filter_map(ast::Id::cast)
+        .map(|id| id.utf8_text(src).trim_start_matches('%'))
+        .collect();
+    let base = type_alias_name(ty, src);
+    let mut name = base.clone();
+    for suffix in 2.. {
+        if !used.contains(name.as_str()) {
+            break;
+        }
+        name = format!("{base}-v{suffix}");
+    }
+    name
 }
 
 fn type_alias_name(ty: ast::Ty<'_>, src: &str) -> String {

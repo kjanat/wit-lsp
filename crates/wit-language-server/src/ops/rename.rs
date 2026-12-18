@@ -2,10 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use tower_lsp::{
     jsonrpc::Error,
-    lsp_types::{
-        DocumentChanges, OneOf, OptionalVersionedTextDocumentIdentifier, PrepareRenameResponse,
-        TextDocumentEdit, TextEdit, Url, WorkspaceEdit,
-    },
+    lsp_types::{PrepareRenameResponse, TextEdit, Url, WorkspaceEdit},
 };
 use wit_compiler::{
     Compiler, Db, Tree,
@@ -57,8 +54,6 @@ pub fn rename(
     file: SourceFile,
     point: tree_sitter::Point,
     new_name: &str,
-    open: &HashMap<String, crate::server::OpenDocument>,
-    versioned_edits: bool,
 ) -> Result<WorkspaceEdit, Error> {
     let (_, binding) = target(db, ws, file, point)
         .ok_or_else(|| Error::invalid_params("This position does not name a renameable symbol"))?;
@@ -78,7 +73,7 @@ pub fn rename(
         edits.insert(path.raw_path(db).to_string(), ranges);
     }
     validate_rename(db, ws, &edits, &replacement)?;
-    let documents = edits
+    let changes = edits
         .into_iter()
         .map(|(path, ranges)| {
             let uri = path
@@ -88,49 +83,20 @@ pub fn rename(
                 .lookup_by_path(db, &path)
                 .ok_or_else(Error::internal_error)?;
             let positions = Positions::new(db, file);
-            Ok(TextDocumentEdit {
-                text_document: OptionalVersionedTextDocumentIdentifier {
-                    uri,
-                    version: open.get(&path).map(|doc| doc.version),
-                },
-                edits: ranges
-                    .into_iter()
-                    .map(|range| {
-                        OneOf::Left(TextEdit {
-                            range: positions.to_lsp(range),
-                            new_text: replacement.clone(),
-                        })
-                    })
-                    .collect(),
-            })
+            let edits = ranges
+                .into_iter()
+                .map(|range| TextEdit {
+                    range: positions.to_lsp(range),
+                    new_text: replacement.clone(),
+                })
+                .collect();
+            Ok((uri, edits))
         })
-        .collect::<Result<Vec<_>, Error>>()?;
-    if versioned_edits {
-        Ok(WorkspaceEdit {
-            document_changes: Some(DocumentChanges::Edits(documents)),
-            ..Default::default()
-        })
-    } else {
-        Ok(WorkspaceEdit {
-            changes: Some(
-                documents
-                    .into_iter()
-                    .map(|document| {
-                        let edits = document
-                            .edits
-                            .into_iter()
-                            .filter_map(|edit| match edit {
-                                OneOf::Left(edit) => Some(edit),
-                                OneOf::Right(_) => None,
-                            })
-                            .collect();
-                        (document.text_document.uri, edits)
-                    })
-                    .collect(),
-            ),
-            ..Default::default()
-        })
-    }
+        .collect::<Result<_, Error>>()?;
+    Ok(WorkspaceEdit {
+        changes: Some(changes),
+        ..Default::default()
+    })
 }
 
 // Parse both declaration and reference positions, so keywords and primitive types

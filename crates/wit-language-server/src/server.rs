@@ -637,16 +637,10 @@ impl tower_lsp::LanguageServer for LanguageServer {
                     .lookup_by_path(db, position.text_document.uri.as_str())
                     .ok_or_else(|| Error::invalid_params("The document is not in the workspace"))?;
                 let point = utils::Positions::new(db, file).to_point(position.position)?;
-                crate::ops::rename(
-                    db,
-                    snap.ws,
-                    file,
-                    point,
-                    &params.new_name,
-                    &snap.open,
-                    snap.versioned_edits,
-                )
-                .map(Some)
+                crate::ops::rename(db, snap.ws, file, point, &params.new_name).map(|mut edit| {
+                    snap.attach_versions(&mut edit);
+                    Some(edit)
+                })
             }
         };
         if let Err(error) = &result {
@@ -762,8 +756,14 @@ impl tower_lsp::LanguageServer for LanguageServer {
         {
             return Ok(None);
         }
-        let actions = crate::code_actions::resolve(snap.db(), snap.ws, params);
-
+        let mut actions = crate::code_actions::resolve(snap.db(), snap.ws, params);
+        for action in actions.iter_mut().flatten() {
+            if let tower_lsp::lsp_types::CodeActionOrCommand::CodeAction(action) = action
+                && let Some(edit) = &mut action.edit
+            {
+                snap.attach_versions(edit);
+            }
+        }
         Ok(actions)
     }
 }
@@ -945,6 +945,32 @@ struct Snapshot {
 }
 
 impl Snapshot {
+    /// Use the same snapshot for computing ranges and checking their versions.
+    fn attach_versions(&self, edit: &mut WorkspaceEdit) {
+        use tower_lsp::lsp_types::{
+            DocumentChanges, OneOf, OptionalVersionedTextDocumentIdentifier, TextDocumentEdit,
+        };
+
+        if !self.versioned_edits || edit.document_changes.is_some() {
+            return;
+        }
+        let Some(changes) = edit.changes.take() else {
+            return;
+        };
+        let mut documents: Vec<_> = changes
+            .into_iter()
+            .map(|(uri, edits)| {
+                let version = self.open.get(uri.as_str()).map(|doc| doc.version);
+                TextDocumentEdit {
+                    text_document: OptionalVersionedTextDocumentIdentifier { uri, version },
+                    edits: edits.into_iter().map(OneOf::Left).collect(),
+                }
+            })
+            .collect();
+        documents.sort_by(|a, b| a.text_document.uri.cmp(&b.text_document.uri));
+        edit.document_changes = Some(DocumentChanges::Edits(documents));
+    }
+
     // Even a file with no known references may have gained its first one
     // in the edit we rejected. Check before resolving the cursor or bindings.
     fn can_rename(&self) -> bool {
