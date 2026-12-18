@@ -4,7 +4,7 @@ mod line_numbers;
 pub(crate) mod lowering;
 pub mod metadata;
 mod namespace;
-mod parsing;
+pub(crate) mod parsing;
 mod paths;
 mod selection;
 mod workspace;

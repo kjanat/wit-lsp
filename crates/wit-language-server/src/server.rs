@@ -216,7 +216,7 @@ impl tower_lsp::LanguageServer for LanguageServer {
                 text_document_sync: Some(TextDocumentSyncCapability::Options(
                     TextDocumentSyncOptions {
                         open_close: Some(true),
-                        change: Some(TextDocumentSyncKind::FULL),
+                        change: Some(TextDocumentSyncKind::INCREMENTAL),
                         save: Some(TextDocumentSyncSaveOptions::SaveOptions(SaveOptions {
                             include_text: Some(true),
                         })),
@@ -333,25 +333,38 @@ impl tower_lsp::LanguageServer for LanguageServer {
         if params.text_document.version <= *version {
             return;
         }
-        if params
-            .content_changes
-            .iter()
-            .any(|change| change.range.is_some())
-        {
-            tracing::warn!("Incremental document updating isn't supported");
+        let ws = state.ws;
+        let db = state.wit_db();
+        let Some(file) = ws.lookup_by_path(db, path) else {
             return;
+        };
+
+        // Each range refers to the result of the preceding change. Commit
+        // the text and version only after the entire batch is valid.
+        let mut updated: Option<String> = None;
+        for TextDocumentContentChangeEvent { range, text, .. } in params.content_changes {
+            let Some(range) = range else {
+                updated = Some(text);
+                continue;
+            };
+            let positions = match &updated {
+                Some(buffer) => utils::Positions::for_text(buffer),
+                None => utils::Positions::new(db, file),
+            };
+            let Ok(bytes) = positions.to_range(range) else {
+                tracing::warn!(path, ?range, "Ignoring invalid document change");
+                return;
+            };
+            updated
+                .get_or_insert_with(|| file.contents(db).to_string())
+                .replace_range(bytes.start_byte..bytes.end_byte, &text);
+        }
+        if let Some(text) = updated {
+            ws.update(db, path, text);
         }
         state
             .open
             .insert(path.to_owned(), params.text_document.version);
-
-        for change in params.content_changes {
-            let TextDocumentContentChangeEvent { text, .. } = change;
-
-            tracing::debug!(size = text.len(), path, "File changed");
-            let ws = state.ws;
-            ws.update(state.wit_db(), path, text);
-        }
         drop(state);
         self.refresh_analysis().await;
     }

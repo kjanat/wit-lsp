@@ -2,22 +2,80 @@ use std::fmt::Display;
 
 use tree_sitter::{InputEdit, Node, Parser, Point, Range};
 
-use crate::{ast::AstNode, traverse::Order};
+use crate::{Text, ast::AstNode, traverse::Order};
 
 /// A wrapper around [`tree_sitter::Tree`] that is comparable.
 #[derive(Debug, Clone)]
 pub struct Tree(pub tree_sitter::Tree);
 
+/// Represent all changes since the last parse as one replacement. Edits can
+/// arrive faster than queries, and full-document updates have no range.
+fn input_edit(old: &str, new: &str) -> InputEdit {
+    let common = old
+        .bytes()
+        .zip(new.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let start_byte = old.floor_char_boundary(common);
+    let suffix = old[start_byte..]
+        .bytes()
+        .rev()
+        .zip(new[start_byte..].bytes().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let old_end_byte = old.ceil_char_boundary(old.len() - suffix);
+    let new_end_byte = new.len() - (old.len() - old_end_byte);
+    let start_position = advance(Point::new(0, 0), &old[..start_byte]);
+
+    InputEdit {
+        start_byte,
+        old_end_byte,
+        new_end_byte,
+        start_position,
+        old_end_position: advance(start_position, &old[start_byte..old_end_byte]),
+        new_end_position: advance(start_position, &new[start_byte..new_end_byte]),
+    }
+}
+
+// Tree-sitter columns count UTF-8 bytes since the last LF, including any CR.
+fn advance(mut point: Point, text: &str) -> Point {
+    for byte in text.bytes() {
+        if byte == b'\n' {
+            point.row += 1;
+            point.column = 0;
+        } else {
+            point.column += 1;
+        }
+    }
+    point
+}
+
 impl Tree {
     pub fn parse(src: &str) -> Tree {
+        Self::parse_incremental(&src.into(), &mut None)
+    }
+
+    pub(crate) fn parse_incremental(src: &Text, previous: &mut Option<(Text, Tree)>) -> Tree {
         let mut parser = Parser::new();
         let lang = tree_sitter_wit::LANGUAGE.into();
         parser
             .set_language(&lang)
             .expect("The tree-sitter dependencies should be in sync");
 
-        // TODO: Use incremental parsing if we've already parsed this file before
-        let tree = Tree(parser.parse(src, None).expect("We don't use cancellation"));
+        let old_tree = previous.as_mut().map(|(old, tree)| {
+            if old != src {
+                tree.0.edit(&input_edit(old, src));
+            }
+            &tree.0
+        });
+        let tree = Tree(
+            parser
+                .parse(src.as_str(), old_tree)
+                .expect("We don't use cancellation"),
+        );
+        // Only reuse the tree parsed from the real source. The compatibility
+        // pass below may return a tree containing synthetic tokens.
+        *previous = Some((src.clone(), tree.clone()));
         if tree.root_node().has_error()
             && (src.contains("record") || src.contains("own"))
             && let Some(recovered) = tree.recover_legacy_syntax(src, &mut parser)
@@ -221,6 +279,33 @@ impl Eq for Tree {}
 mod tests {
     use super::*;
     use crate::ast::{Handle, HasSource, RecordItem};
+
+    #[test]
+    fn incremental_edits_match_fresh_trees_and_source_ranges() {
+        let mut previous = None;
+        for src in [
+            "",
+            "interface i { /* é😀 */ resource r { constructor(); } }",
+            "interface i { /* ê😀 */ resource r { constructor(); } }",
+            "interface i { /* ê😁 */ resource r { constructor(); } }",
+            "interface i { /* ê😁 */ resource r { constructor() -> result<r, string; } }",
+            "interface i { /* ê😁 */ resource r { constructor() -> result<r, string>; } }",
+            "interface i {\r\n record f {}\r\n resource r; get: func() -> own<r>;\r\n}",
+            "interface i {\r\n record f { v: u32 }\r\n resource r; get: func() -> own<r>;\r\n}",
+            "interface i {\r\n record f { v: u32 }\r\n resource r; get: func() -> borrow<r>;\r\n}",
+            "interface i {}",
+            "",
+        ] {
+            let actual = Tree::parse_incremental(&src.into(), &mut previous);
+            let expected = Tree::parse(src);
+            assert_eq!(actual, expected, "{src}");
+            assert_eq!(
+                actual.root_node().to_sexp(),
+                expected.root_node().to_sexp(),
+                "{src}"
+            );
+        }
+    }
 
     #[test]
     fn legacy_recovery_preserves_original_ranges() {

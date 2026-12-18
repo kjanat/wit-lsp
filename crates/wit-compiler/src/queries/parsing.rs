@@ -1,3 +1,5 @@
+use std::sync::Mutex;
+
 use crate::{
     Db, Text, Tree,
     access::{NodeKind, Pointer},
@@ -6,6 +8,13 @@ use crate::{
     queries::SourceFile,
 };
 
+// Key this hint by file identity only. Salsa invalidates parse() whenever
+// contents change, but this slot survives across revisions and snapshots.
+#[salsa::tracked(return_ref, no_eq)]
+pub(crate) fn parse_cache(_db: &dyn Db, _file: SourceFile) -> Mutex<Option<(Text, Tree)>> {
+    Mutex::default()
+}
+
 /// Parse a [`SourceFile`] into an [`Ast`], emitting any [`SyntaxError`]s as
 /// they occur.
 #[salsa::tracked]
@@ -13,7 +22,9 @@ use crate::{
 #[tracing::instrument(level = "debug", skip_all, fields(file = %file.path(db).raw_path(db)))]
 pub fn parse(db: &dyn Db, file: SourceFile) -> Ast {
     let src = file.contents(db);
-    let tree = Tree::parse(src);
+    let mut previous = parse_cache(db, file).lock().unwrap();
+    let tree = Tree::parse_incremental(src, &mut previous);
+    drop(previous);
 
     let root = tree.root_node();
 
@@ -148,6 +159,42 @@ impl Ast {
 mod tests {
     use super::*;
     use crate::{Compiler, diagnostics::Diagnostic, queries::FilePath};
+
+    #[test]
+    fn workspace_edits_reuse_unchanged_subtrees_across_snapshots() {
+        use crate::queries::Workspace;
+        use salsa::ParallelDatabase;
+
+        let mut db = Compiler::default();
+        let path = FilePath::new(&db, "edits.wit".into());
+        let src = "interface i { record first { x: u32 } record second { y: string } }";
+        let file = SourceFile::new(&db, path, src.into());
+        let ws = Workspace::new(&db, im::OrdMap::unit(path, file));
+        let before = {
+            let snap = db.snapshot();
+            parse(&*snap, file).tree(&*snap).clone()
+        };
+        // No intervening parse. The next request must cover both edits.
+        ws.update(&mut db, "edits.wit", src.replace("u32", "u64"));
+        let changed = src.replace("u32", "list<string>\r\n");
+        ws.update(&mut db, "edits.wit", &changed);
+        let snap = db.snapshot();
+        let after = parse(&*snap, file).tree(&*snap);
+        assert_eq!(after, &Tree::parse(&changed));
+        assert_eq!(before, Tree::parse(src));
+        let second = |tree: &Tree| {
+            tree.iter()
+                .filter(|n| n.kind() == "record_item")
+                .nth(1)
+                .unwrap()
+                .id()
+        };
+        assert_eq!(
+            second(&before),
+            second(after),
+            "Tree-sitter should reuse the second record"
+        );
+    }
 
     #[test]
     fn missing_result_delimiter_reports_one_error_at_the_insertion_point() {

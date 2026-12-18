@@ -55,6 +55,7 @@ async fn start(server: &mut impl LanguageServerService, folders: Value) {
         true
     );
     assert_eq!(caps["textDocumentSync"]["openClose"], true);
+    assert_eq!(caps["textDocumentSync"]["change"], 2);
     assert_eq!(caps["textDocumentSync"]["save"]["includeText"], true);
     notify(server, "initialized", json!({})).await;
 }
