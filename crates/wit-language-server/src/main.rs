@@ -14,8 +14,12 @@ struct Args {
 
 fn main() -> std::io::Result<()> {
     let args = Args::parse();
-    let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("warn,wit_language_server=info,wit_compiler=info"));
+    let filter = if std::env::var_os("RUST_LOG").is_some() {
+        // Keep valid directives even if another directive is malformed.
+        EnvFilter::from_default_env()
+    } else {
+        EnvFilter::new("warn,wit_language_server=info,wit_compiler=info")
+    };
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)

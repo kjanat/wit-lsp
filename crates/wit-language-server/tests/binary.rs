@@ -50,3 +50,20 @@ fn version_uses_the_executable_name() {
         concat!("wit-lsp ", env!("CARGO_PKG_VERSION"))
     );
 }
+
+#[test]
+fn malformed_log_directive_preserves_valid_restrictions() {
+    for (filter, expect_startup) in [
+        ("wit_language_server=info", true),
+        ("off,invalid=notalevel", false),
+    ] {
+        let output = wit_lsp().env("RUST_LOG", filter).output().unwrap();
+        assert!(output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            stderr.contains("Starting server"),
+            expect_startup,
+            "{stderr}"
+        );
+    }
+}
