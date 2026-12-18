@@ -297,6 +297,7 @@ module.exports = grammar({
       field('attributes', repeat($.attribute)),
       'constructor',
       $.param_list,
+      optional(seq('->', field('result', $.result))),
       ';',
     ),
 

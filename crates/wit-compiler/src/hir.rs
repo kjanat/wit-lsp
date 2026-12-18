@@ -348,4 +348,7 @@ pub struct StaticResourceMethod(pub FuncItem);
 pub struct Constructor {
     pub docs: Option<Text>,
     pub params: Vector<Parameter>,
+    /// The explicit result of a fallible constructor. Infallible constructors
+    /// implicitly return the enclosing resource.
+    pub result: Option<Box<Type>>,
 }

@@ -840,6 +840,16 @@
             "named": true
           }
         ]
+      },
+      "result": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "result",
+            "named": true
+          }
+        ]
       }
     },
     "children": {

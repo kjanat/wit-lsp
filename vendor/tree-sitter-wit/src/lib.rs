@@ -21,6 +21,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn constructor_rejects_non_result_and_incomplete_returns() {
+        let mut parser = tree_sitter::Parser::new();
+        parser.set_language(&language()).unwrap();
+        for ty in ["string", "result<r, >"] {
+            let src = format!("interface i {{ resource r {{ constructor() -> {ty}; }} }}");
+            let tree = parser.parse(&src, None).unwrap();
+            assert!(tree.root_node().has_error(), "{src}");
+        }
+    }
+
+    #[test]
     fn queries_match_the_grammar() {
         let lang = language();
         for query in [HIGHLIGHTS_QUERY, INJECTIONS_QUERY, FOLDING_QUERY] {

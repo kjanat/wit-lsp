@@ -457,6 +457,9 @@ pub(crate) fn lower_constructor(
     Some(hir::Constructor {
         docs: node.docs(ctx.src),
         params,
+        result: node
+            .result_opt()
+            .map(|result| Box::new(resolve_result(ctx, result).unwrap_or(hir::Type::Error))),
     })
 }
 
@@ -952,6 +955,7 @@ mod tests {
         empty_resource_with_braces: "interface i { resource empty {} }",
         resource_with_parameterless_constructor: "interface i { resource r { constructor(); } }",
         resource_with_constructor: "interface i { resource r { constructor(arg1: string, arg2: bool); } }",
+        resource_with_fallible_constructor: "interface i { resource r { constructor() -> result<r, string>; } }",
         resource_with_method: "interface i { resource r { method: func(arg1: string, arg2: bool) -> u32; } }",
         resource_with_static_method: "interface i { resource r { method: static func(arg1: string, arg2: bool) -> u32; } }",
         empty_variant: "interface i { variant v {} }",

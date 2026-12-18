@@ -1122,6 +1122,9 @@ impl<'tree> ResourceConstructor<'tree> {
             .collect();
         children.into_iter()
     }
+    pub fn result_opt(&self) -> Option<Result_<'tree>> {
+        self.0.child_by_field_name("result").and_then(<Result_ as super::AstNode>::cast)
+    }
     pub fn param_list(self) -> Option<ParamList<'tree>> {
         super::children(self.0)
             .filter_map(<ParamList as super::AstNode<'_>>::cast)
