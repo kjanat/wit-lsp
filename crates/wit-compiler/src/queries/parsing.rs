@@ -3,8 +3,8 @@ use std::sync::Mutex;
 use crate::{
     Db, Text, Tree,
     access::{NodeKind, Pointer},
-    ast::{AstNode, ResourceMethod},
-    diagnostics::{Diagnostics, Location, SyntaxError},
+    ast::{self, AstNode, ResourceMethod},
+    diagnostics::{Diagnostics, Location, SyntaxError, UnsupportedNestedPackage},
     queries::SourceFile,
 };
 
@@ -93,6 +93,19 @@ pub fn parse(db: &dyn Db, file: SourceFile) -> Ast {
         emit_syntax_errors(db, &tree, file);
     }
 
+    if let Some(source) = ast::SourceFile::cast(root) {
+        for header in source
+            .iter_statements()
+            .filter_map(|s| s.nested_package_definition())
+            .filter_map(|pkg| pkg.iter_decl_heads().next())
+        {
+            let diag = UnsupportedNestedPackage {
+                location: Location::new(file.path(db), header.range()),
+            };
+            Diagnostics::push(db, diag.into());
+        }
+    }
+
     if src.contains("constructor") {
         check_constructor_results(db, &tree, file);
     }
@@ -115,9 +128,7 @@ fn check_constructor_results(db: &dyn Db, tree: &Tree, file: SourceFile) {
             // The general syntax diagnostic already covers this list.
             continue;
         }
-        if list.iter_tys().next().is_some_and(|ty| {
-            ty.id_opt().is_some() || ty.result_opt().is_some_and(|r| r.payloads().0.is_some())
-        }) {
+        if constructor_result_type(list).is_some() {
             continue;
         }
         let diag = SyntaxError {
@@ -126,6 +137,12 @@ fn check_constructor_results(db: &dyn Db, tree: &Tree, file: SourceFile) {
         };
         Diagnostics::push(db, diag.into());
     }
+}
+
+pub(super) fn constructor_result_type(list: ast::ResultList<'_>) -> Option<ast::Ty<'_>> {
+    list.iter_tys().next().filter(|ty| {
+        ty.id_opt().is_some() || ty.result_opt().is_some_and(|r| r.payloads().0.is_some())
+    })
 }
 
 pub(super) fn has_syntax_error(node: tree_sitter::Node<'_>) -> bool {
@@ -353,6 +370,21 @@ mod tests {
             let fixed = SourceFile::new(&db, path, src.replace(';', ">;").into());
             assert!(parse::accumulated::<Diagnostics>(&db, fixed).is_empty());
         }
+    }
+
+    #[test]
+    fn nested_package_reports_unsupported_header_instead_of_silently_skipping_its_body() {
+        let db = Compiler::default();
+        let path = FilePath::new(&db, "nested.wit".into());
+        let src = "package a:b { interface i { type t = missing; } }";
+        let file = SourceFile::new(&db, path, src.into());
+        let ws = crate::queries::Workspace::new(&db, im::OrdMap::unit(path, file));
+        let diagnostics = crate::diagnostics::check_all(&db, ws);
+        let [Diagnostic::UnsupportedNestedPackage(error)] = diagnostics.as_slice() else {
+            panic!("{diagnostics:?}");
+        };
+        let range = error.location.range;
+        assert_eq!(&src[range.start_byte..range.end_byte], "package a:b");
     }
 
     #[test]
