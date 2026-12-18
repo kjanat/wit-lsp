@@ -4,7 +4,7 @@
 
 This project contains several releasable components,
 
-- `tree-sitter-wit` - an external [Tree Sitter][tree-sitter] parser dependency for [the WIT format][wit], selected in the root `Cargo.toml`
+- `tree-sitter-wit` - the [Tree Sitter][tree-sitter] parser for [the WIT format][wit], [vendored with regeneration instructions](vendor/tree-sitter-wit/README.md)
 - `crates/wit-compiler` - an incremental compiler for the WIT language
 - `crates/wit-language-server` - the actual [Language Server][ls] implementation
 - `crates/wit-cli` - the `wit` command-line tool, including the language server

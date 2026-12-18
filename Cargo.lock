@@ -2029,7 +2029,6 @@ checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
 [[package]]
 name = "tree-sitter-wit"
 version = "0.0.1"
-source = "git+https://github.com/Michael-F-Bryan/tree-sitter-wit?branch=include-queries-in-rust#3d0f10ffc57875564b7e537b8797d3b4c996235e"
 dependencies = [
  "cc",
  "tree-sitter",
