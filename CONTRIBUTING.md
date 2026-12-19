@@ -81,8 +81,10 @@ with the extension installed.
 
 [Release Please][release-please] updates the release PR on pushes to `master`
 using [Conventional Commits][conv]. Merge that PR to release. The same
-Actions run creates the releases and passes their IDs, versions and commit
-SHAs to the build and publishing jobs. Pushing a tag starts no builds.
+push run owns the releases for that merge commit. It saves the expected
+tags and SHAs in `release-inputs` before creating releases. It then passes
+release IDs, versions and commit SHAs to the build and publishing jobs.
+Later pushes cannot claim an earlier merge. Pushing a tag starts no builds.
 
 Each changed binary (`wit-lsp` or `wit-cli`) gets four archives. The VS Code
 extension gets four VSIX files. Both builds target Linux x86-64, macOS x86-64
@@ -104,13 +106,23 @@ Use **Re-run failed jobs** on the original Release Please run. For a full
 retry or to enable another destination, choose **Re-run all jobs**. The
 run reuses its `release-plan` artifact and existing platform artifacts.
 Missing builds use the recorded commit, even if `master` has moved.
-Keep the plan and the downloads until every destination is confirmed.
+Retain both plan artifacts and downloads until every destination is confirmed.
 
 If creation stopped before the plan was saved, retry the original run.
-The workflow checks for releases already created for that commit. Check
-each enabled destination separately. Only release maintainers and automation
-should edit drafts or tags. Avoid concurrent edits while the uploader
-verifies and publishes in separate requests.
+The workflow reconciles every saved input against existing releases. If
+it reports missing tags after the PR labels changed, recreate those drafts
+at the recorded commit and retry. Check each destination separately.
+Avoid concurrent edits. The uploader checks the published tag and assets
+again after publication, but cannot undo an immutable release.
+
+After [30 days](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
+GitHub no longer allows a rerun. Recover manually from the original merge
+and archived inputs. Compare each tag with its recorded SHA, rebuild any
+missing downloads at that SHA, and verify all platforms and digests before
+publishing drafts. For registries, publish only missing versions through
+an authorized maintainer account. First-time crate publication requires
+a maintainer token when the original BeepBoop run is unavailable. Use a
+new release PR if the original inputs cannot be verified.
 
 - **GitHub.** Retries fill gaps in drafts and verify SHA-256 digests. Remove
   stale draft files manually if a rebuild changed their bytes. Published
@@ -137,7 +149,9 @@ verifies and publishes in separate requests.
 
 ### Testing release changes
 
-Use mocked GitHub and registry responses with the packaged VSIX and Cargo
+Run `node --test .github/release-please/release.test.cjs` for ownership,
+recovery and publication checks. For the full release rehearsal, use
+mocked GitHub and registry responses with the packaged VSIX and Cargo
 workspace metadata from the same commit.
 
 | Input                                                      | Expected result                                                                         |
