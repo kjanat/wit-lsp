@@ -83,16 +83,21 @@ with the extension installed.
 using [Conventional Commits][conv]. Merging the release PR creates GitHub
 releases for the changed components.
 
-Pushing a `wit-lsp-v*` tag builds the standalone server. A `wit-cli-v*` tag
-builds the CLI. Each tag produces four archives for Linux x86-64, macOS x86-64
-and arm64, and Windows x86-64. The matching GitHub release must
-exist when the upload job starts after all four builds pass. If you pushed
-the tag manually and the upload failed because the release was missing,
-create a GitHub release for the existing tag, then choose **Re-run failed jobs**
-in the Actions run. Retries keep published archives and upload missing ones.
+Tags for `wit-lsp` and `wit-cli` build binary archives. Tags for `vscode-plugin`
+build VSIX packages. Each release includes downloads for Linux x86-64, macOS
+x86-64 and arm64, and Windows x86-64. The upload job verifies all four files
+before publishing the draft. Only the newest stable `wit-lsp` release is
+promoted to Latest. `wit-compiler` and `wit-syntax` have source releases.
 
-Only stable `wit-lsp` releases are promoted to latest by the upload job.
-Publishing to crates.io and the VS Code Marketplace remains disabled.
+If the upload job cannot find a release, select the existing tag on GitHub
+and choose **Save draft**. Leave the draft unpublished and select
+**Re-run failed jobs** in Actions. The retry uploads missing files to the
+draft and checks each file's SHA-256 digest against the build artifacts.
+For a published release the retry only verifies the files. If an immutable
+release has missing or incorrect files, release a new version.
+
+By default, only GitHub Releases is enabled. The `RELEASE_SETTINGS` Actions
+variable can also enable crates.io, the VS Code Marketplace and Open VSX.
 
 [conv]: https://www.conventionalcommits.org/en/v1.0.0/
 [fast-rust-builds]: https://matklad.github.io/2021/09/04/fast-rust-builds.html
