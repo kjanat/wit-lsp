@@ -3,7 +3,7 @@ name: Release Please
 on:
   push:
     branches: [master]
-    tags: ["wit-lsp-v*", "wit-cli-v*", "vscode-plugin-v*"]
+    tags: ["wit-lsp-v*", "wit-cli-v*", "wit-compiler-v*", "wit-syntax-v*", "vscode-plugin-v*"]
   repository_dispatch:
 
 permissions:
@@ -11,6 +11,13 @@ permissions:
 
 env:
   RUST_BACKTRACE: 1
+  ${{ insert }}: ${{ fromJSON(vars.RELEASE_SETTINGS || '{}') }}
+  # renovate: datasource=npm depName=release-please
+  RELEASE_PLEASE_VERSION: 17.13.1
+  # renovate: datasource=npm depName=@vscode/vsce
+  VSCE_VERSION: 4.1.1
+  # renovate: datasource=npm depName=ovsx
+  OVSX_VERSION: 1.5.0
 
 jobs:
   release:
@@ -24,7 +31,7 @@ jobs:
       REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
     steps:
       - name: Install release-please
-        run: npm install --global release-please@17.13.1
+        run: npm install --global "release-please@$RELEASE_PLEASE_VERSION"
       - uses: kjanat/beepboop/actions/token@v1
         id: beepboop
         with:
@@ -43,7 +50,7 @@ jobs:
         env: *token
         run: release-please github-release
           --debug
-          --draft=${{ vars.PUBLISH_GITHUB_RELEASES == 'false' }}
+          --draft=${{ env.PUBLISH_GITHUB_RELEASES == 'false' }}
           --repo-url="${REPOSITORY_URL}"
           --config-file=.github/release-please/config.json
           --manifest-file=.github/release-please/manifest.json
@@ -51,23 +58,34 @@ jobs:
           <<<"${GITHUB_TOKEN}"
 
   publish-to-crates-io:
-    name: Publish to crates.io (if necessary)
-    if: vars.PUBLISH_CRATES_IO == 'true'
+    name: Publish ${{ github.ref_name }} to crates.io
+    if: >-
+      github.repository_owner == 'kjanat' && !github.event.deleted &&
+      startsWith(github.ref, 'refs/tags/wit-') &&
+      format('{0}', fromJSON(vars.RELEASE_SETTINGS || '{}').PUBLISH_CRATES_IO) == 'true'
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
-    needs: release
-    concurrency: release-please-publish-crates-io
+    environment: crates-io
     cache-mode: write-only
     steps:
+      - uses: kjanat/beepboop/actions/begin@v1
+        id: beepboop
       - uses: actions/checkout@v7
-      - run: rustup install --no-self-update
-      - name: Rust Cache
-        uses: Swatinem/rust-cache@v2
-      - name: Install cargo-workspaces
-        uses: taiki-e/install-action@v2
-        with: { tool: cargo-workspaces }
-      - name: Publish
-        env: { CARGO_REGISTRY_TOKEN: "${{ secrets.CRATES_IO_TOKEN }}" }
-        run: cargo workspaces publish --from-git --yes
+        with:
+          ref: ${{ fromJSON(steps.beepboop.outputs.context).sourceSha }}
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+      # New crate names need a BeepBoop bootstrap grant until trusted publishing is available.
+      - uses: rust-lang/crates-io-auth-action@v1.0.6
+        id: crates
+        continue-on-error: true
+      - uses: kjanat/beepboop/actions/publish@v1
+        with:
+          execution-id: ${{ steps.beepboop.outputs.execution-id }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}
 
   build-binary-artifacts:
     name: Build ${{ github.ref_name }} (${{ matrix.target }})
@@ -78,6 +96,7 @@ jobs:
     cache-mode: write-only
     outputs:
       count: ${{ strategy.job-total }}
+      github: ${{ env.PUBLISH_GITHUB_RELEASES != 'false' }}
     defaults:
       run:
         shell: bash
@@ -122,7 +141,7 @@ jobs:
 
   upload-binary-artifacts:
     name: Publish ${{ github.ref_name }} on GitHub
-    if: vars.PUBLISH_GITHUB_RELEASES != 'false'
+    if: needs.build-binary-artifacts.outputs.github == 'true'
     concurrency:
       group: ${{ case(startsWith(github.ref, 'refs/tags/wit-lsp-v'), 'publish-wit-lsp', github.ref) }}
       queue: max
@@ -184,19 +203,12 @@ jobs:
               throw new Error(`Check the draft assets for ${tag}`);
             }
 
-            let latest = false;
+            // Compare only published stable versions of this binary, regardless of which component is Latest.
             const prefix = process.env.BINARY + '-v';
             const stable = name => name.startsWith(prefix) && /^\d+\.\d+\.\d+$/.test(name.slice(prefix.length));
-            if (process.env.MARK_LATEST === 'true' && stable(tag) && !draft.prerelease) {
-              try {
-                const { data: current } = await repos.getLatestRelease(context.repo);
-                latest = stable(current.tag_name) &&
-                  tag.localeCompare(current.tag_name, 'en', { numeric: true }) > 0;
-              } catch (error) {
-                if (error.status !== 404) throw error;
-                latest = true;
-              }
-            }
+            const latest = process.env.MARK_LATEST === 'true' && stable(tag) && !draft.prerelease &&
+              !releases.some(r => !r.draft && !r.prerelease && stable(r.tag_name) &&
+                r.tag_name.localeCompare(tag, 'en', { numeric: true }) >= 0);
             const { data: commit } = await repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
             if (commit.sha !== context.sha) throw new Error(`${tag} moved during the build`);
             await repos.updateRelease({ ...target, draft: false, make_latest: String(latest) });
@@ -208,6 +220,9 @@ jobs:
       startsWith(github.ref, 'refs/tags/vscode-plugin-v')
     outputs:
       count: ${{ strategy.job-total }}
+      github: ${{ env.PUBLISH_GITHUB_RELEASES != 'false' }}
+      marketplace: ${{ env.PUBLISH_VSCODE_MARKETPLACE == 'true' }}
+      open-vsx: ${{ env.PUBLISH_OPEN_VSX == 'true' }}
     runs-on: ${{ matrix.runner }}
     cache-mode: write-only
     strategy:
@@ -250,7 +265,7 @@ jobs:
       - name: Install JavaScript Dependencies
         run: npm ci
       - name: Package
-        run: npx --yes @vscode/vsce@4.1.1 package --no-update-package-json --target="${{ matrix.target }}"
+        run: npx --yes "@vscode/vsce@$VSCE_VERSION" package --no-update-package-json --target="${{ matrix.target }}"
       - uses: actions/upload-artifact@v7
         with:
           name: vsix-${{ matrix.target }}
@@ -260,7 +275,7 @@ jobs:
   upload-vscode-artifacts:
     name: Publish ${{ github.ref_name }} on GitHub
     needs: build-vscode-plugin
-    if: vars.PUBLISH_GITHUB_RELEASES != 'false'
+    if: needs.build-vscode-plugin.outputs.github == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -280,7 +295,9 @@ jobs:
   publish-vscode-plugin:
     name: Publish to VS Code Marketplace
     needs: build-vscode-plugin
-    if: vars.PUBLISH_VSCODE_MARKETPLACE == 'true'
+    if: needs.build-vscode-plugin.outputs.marketplace == 'true'
+    permissions:
+      id-token: write
     runs-on: ubuntu-latest
     steps:
       - *downloadVsix
@@ -288,18 +305,16 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: latest
-      - run: npx --yes @vscode/vsce@4.1.1 publish --skip-duplicate --packagePath packages/*.vsix
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      - run: npx --yes "@vscode/vsce@$VSCE_VERSION" publish --oidc --skip-duplicate --packagePath packages/*.vsix
 
   publish-open-vsx:
     name: Publish to Open VSX
     needs: build-vscode-plugin
-    if: vars.PUBLISH_OPEN_VSX == 'true'
+    if: needs.build-vscode-plugin.outputs.open-vsx == 'true'
+    permissions:
+      id-token: write
     runs-on: ubuntu-latest
     steps:
       - *downloadVsix
       - *setupNode
-      - run: npx --yes ovsx@1.5.0 publish --skip-duplicate --packagePath packages/*.vsix
-        env:
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+      - run: npx --yes "ovsx@$OVSX_VERSION" publish --trusted-publishing --skip-duplicate --packagePath packages/*.vsix
