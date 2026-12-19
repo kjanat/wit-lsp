@@ -1,21 +1,26 @@
 {
     "release-type": "rust",
+    "force-tag-creation": true,
+    "make-latest": false,
     "packages": {
         "crates/wit-compiler": {
             "component": "wit-compiler",
             "bump-minor-pre-major": true
         },
         "crates/wit-cli": {
-            "component": "wit-cli"
+            "component": "wit-cli",
+            "draft": true
         },
         "crates/wit-lsp": {
-            "component": "wit-lsp"
+            "component": "wit-lsp",
+            "draft": true
         },
         "crates/wit-syntax": {
             "component": "wit-syntax"
         },
         "plugins/vscode": {
             "component": "vscode-plugin",
+            "draft": true,
             "release-type": "node"
         }
     },

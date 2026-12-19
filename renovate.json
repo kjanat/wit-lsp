@@ -1,5 +1,5 @@
 {
     "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-    "extends": ["github>kjanat/kjanat//configs/renovate/nice"],
+    "extends": ["github>kjanat/kjanat//configs/renovate/nice", "customManagers:githubActionsVersions"],
     "forkProcessing": "enabled"
 }
