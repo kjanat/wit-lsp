@@ -69,9 +69,6 @@ On the other hand, if CI takes 30 minutes to complete, developers will avoid
 your project like the plague because getting even the most trivial changes
 merged becomes a multi-hour chore.
 
-To help this, we have [a GitHub Action][workflow-timer] which will post comments
-on each PR to let you know how much your changes have affected CI times.
-
 ## Testing the VS Code Extension
 
 You can test the VS Code extension is by using the *"Run Extension"* launch
@@ -98,4 +95,3 @@ Marketplace remains disabled.
 [release-please]: https://github.com/googleapis/release-please
 [tree-sitter]: https://tree-sitter.github.io/tree-sitter/
 [wit]: https://github.com/WebAssembly/component-model/blob/main/design/mvp/WIT.md
-[workflow-timer]: https://github.com/Michael-F-Bryan/workflow-timer
