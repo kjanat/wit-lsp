@@ -6,7 +6,7 @@
 		{
 			"type": "npm",
 			"script": "watch",
-			"problemMatcher": "$ts-webpack-watch",
+			"problemMatcher": ["$tsc-watch", "$ts-webpack-watch"],
 			"isBackground": true,
 			"options": {
 				"cwd": "${workspaceFolder}/plugins/vscode"
@@ -36,10 +36,7 @@
 		},
 		{
 			"label": "tasks: watch-tests",
-			"dependsOn": [
-				"npm: watch",
-				"npm: watch-tests"
-			],
+			"dependsOn": ["npm: watch"],
 			"problemMatcher": []
 		}
 	]

@@ -12,7 +12,7 @@ src/**
 webpack.config.js
 vsc-extension-quickstart.md
 **/tsconfig.json
-**/.eslintrc.json
+**/.oxlintrc.json
 **/*.map
 **/*.ts
 **/.vscode-test.*
