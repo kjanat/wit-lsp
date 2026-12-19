@@ -1,35 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { defineConfig } from "tsdown";
 
-// Cargo knows the target directory, target triple and platform-specific suffix.
-function buildServer(release: boolean): string {
-    const args = [
-        "build", "--locked", "--bin", "wit-lsp",
-        "--message-format=json-render-diagnostics",
-    ];
-    if (release) {
-        args.push("--release");
-    }
-    const output = execFileSync(process.env.CARGO || "cargo", args, {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "inherit"],
-    });
-    for (const line of output.split("\n")) {
-        if (!line.startsWith("{")) {
-            continue;
-        }
-        const artifact = JSON.parse(line);
-        if (
-            artifact.reason === "compiler-artifact" &&
-            artifact.target.name === "wit-lsp" &&
-            artifact.executable
-        ) {
-            return artifact.executable;
-        }
-    }
-    throw new Error("Cargo did not report a wit-lsp executable");
-}
-
 export default defineConfig(({ env, watch }) => {
     const release = env?.NODE_ENV === "production";
 
@@ -38,10 +9,11 @@ export default defineConfig(({ env, watch }) => {
         format: "cjs",
         fixedExtension: false,
         platform: "node",
+        // VS Code 1.87, our minimum supported version, embeds Node 18.
         target: "node18",
         dts: { generator: "tsrs", typecheck: true },
         clean: !watch,
-        copy: buildServer(release),
+        copy: process.platform === "win32" ? "out/bin/wit-lsp.exe" : "out/bin/wit-lsp",
         minify: release,
         sourcemap: release ? "hidden" : true,
         // VS Code provides its own API. The VSIX excludes node_modules.
@@ -52,6 +24,13 @@ export default defineConfig(({ env, watch }) => {
             onlyImport: ["vscode"],
         },
         hooks: {
+            "build:prepare"() {
+                execFileSync(process.env.CARGO || "cargo", [
+                    "install", "--locked", "--path", "../../crates/wit-lsp",
+                    "--root", "out", "--no-track", "--force",
+                    ...(release ? [] : ["--debug"]),
+                ], { stdio: "inherit" });
+            },
             "build:done"() {
                 // VS Code waits for this line before launching the extension host.
                 if (watch) {
