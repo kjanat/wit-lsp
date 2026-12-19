@@ -91,7 +91,7 @@ jobs:
           - runner: windows-latest
             target: x86_64-pc-windows-msvc
     env:
-      BINARY: &binary ${{ startsWith(github.ref, 'refs/tags/wit-cli-v') && 'wit-cli' || 'wit-lsp' }}
+      BINARY: &binary ${{ case(startsWith(github.ref, 'refs/tags/wit-cli-v'), 'wit-cli', 'wit-lsp') }}
       TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v7
