@@ -19,6 +19,20 @@ pub use crate::middleware::{CatchPanicError, LanguageServerService, PanicMessage
 
 pub use crate::transport::ServerArgs;
 
+/// Shared log policy for the standalone server and the CLI.
+///
+/// A supplied `RUST_LOG` takes precedence even when empty. Keep valid directives
+/// and fall back to errors only if none are usable.
+pub fn log_filter() -> tracing_subscriber::EnvFilter {
+    use tracing_subscriber::EnvFilter;
+
+    if std::env::var_os("RUST_LOG").is_some() {
+        EnvFilter::from_default_env()
+    } else {
+        EnvFilter::new("warn,wit_lsp=info,wit_compiler=info")
+    }
+}
+
 /// The changelog for this crate.
 pub(crate) const CHANGELOG: &str = include_str!("../CHANGELOG.md");
 

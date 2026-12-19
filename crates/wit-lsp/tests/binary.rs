@@ -53,16 +53,20 @@ fn version_uses_the_executable_name() {
 }
 
 #[test]
-fn log_filter_falls_back_only_when_no_directives_are_valid() {
+fn log_filter_only_uses_application_defaults_when_unset() {
+    let output = wit_lsp().env_remove("RUST_LOG").output().unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Starting server"));
+
     let cases: &[(std::ffi::OsString, bool)] = &[
         ("wit_lsp=info".into(), true),
         ("off,invalid=notalevel".into(), false),
         ("error".into(), false),
-        ("invalid=notalevel".into(), true),
-        ("".into(), true),
-        ("wit_lsp::transport=off".into(), false),
+        ("invalid=notalevel".into(), false),
+        ("".into(), false),
+        ("info,wit_lsp::transport=off".into(), false),
         #[cfg(unix)]
-        (std::os::unix::ffi::OsStringExt::from_vec(vec![0xff]), true),
+        (std::os::unix::ffi::OsStringExt::from_vec(vec![0xff]), false),
     ];
     for (filter, expect_startup) in cases {
         let output = wit_lsp().env("RUST_LOG", filter).output().unwrap();

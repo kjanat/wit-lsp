@@ -1,7 +1,6 @@
 use std::io::IsTerminal;
 
 use clap::Parser;
-use tracing_subscriber::EnvFilter;
 use wit_lsp::ServerArgs;
 
 /// WIT language server. Uses stdin and stdout by default.
@@ -14,14 +13,8 @@ struct Args {
 
 fn main() -> std::io::Result<()> {
     let args = Args::parse();
-    // The builder drops malformed directives without inserting an implicit
-    // ERROR directive. An empty filter means no user directives survived.
-    let mut filter = EnvFilter::builder().from_env_lossy();
-    if filter.to_string().is_empty() {
-        filter = EnvFilter::new("warn,wit_lsp=info,wit_compiler=info");
-    }
     tracing_subscriber::fmt()
-        .with_env_filter(filter)
+        .with_env_filter(wit_lsp::log_filter())
         .with_writer(std::io::stderr)
         .with_ansi(std::io::stderr().is_terminal())
         .init();
