@@ -28,6 +28,7 @@ jobs:
       publish_github_releases: ${{ env.PUBLISH_GITHUB_RELEASES != 'false' }}
       publish_vscode_marketplace: ${{ env.PUBLISH_VSCODE_MARKETPLACE == 'true' }}
       publish_open_vsx: ${{ env.PUBLISH_OPEN_VSX == 'true' }}
+      platforms: ${{ steps.plan.outputs.platforms }}
       artifact_names: ${{ steps.plan.outputs.artifact_names }}
       binary_releases: ${{ steps.plan.outputs.binary_releases }}
       crate_releases: ${{ steps.plan.outputs.crate_releases }}
@@ -43,7 +44,7 @@ jobs:
         if: github.run_attempt > 1
         uses: actions/download-artifact@v8
         with:
-          pattern: release-plan
+          pattern: release-*
           merge-multiple: true
       - name: Install release-please
         run: npm i --no-save '${{ format('release-please@{0}', env.RELEASE_PLEASE_VERSION) }}'
@@ -52,14 +53,52 @@ jobs:
         with:
           permission-contents: write
           permission-pull-requests: write
-      - name: Update the release PR or publish its merged versions
-        id: plan
+      - name: Select releases owned by this push
+        id: inputs
+        if: github.event_name == 'push'
         uses: actions/github-script@v9
-        env:
+        env: &appToken
           APP_TOKEN: ${{ steps.beepboop.outputs.token }}
         with:
           script: |
             const fs = require('node:fs');
+            if (fs.existsSync('release-inputs.json') || fs.existsSync('release-plan.json')) return;
+            const { GitHub, Manifest } = require('release-please');
+            const client = await GitHub.create({ ...context.repo, token: process.env.APP_TOKEN });
+            const manifest = await Manifest.fromManifest(client, 'master',
+              '.github/release-please/config.json', '.github/release-please/manifest.json');
+            const pending = await manifest.buildReleases();
+            const inputs = pending.filter(r => r.sha === context.sha).map(r => ({
+              tag: r.tag.toString(), sha: r.sha, version: r.tag.version.toString(),
+              component: manifest.repositoryConfig[r.path].component,
+            }));
+            if (new Set(inputs.map(r => r.component)).size !== inputs.length) {
+              throw new Error('Multiple versions of a component in one release merge');
+            }
+            if (!inputs.length) return;
+            fs.writeFileSync('release-inputs.json', JSON.stringify(inputs));
+            core.setOutput('save_inputs', true);
+      - name: Save expected tags before Release Please changes labels
+        if: steps.inputs.outputs.save_inputs == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-inputs
+          path: release-inputs.json
+          if-no-files-found: error
+      - name: Update the release PR or publish its merged versions
+        id: plan
+        uses: actions/github-script@v9
+        env: *appToken
+        with:
+          script: |
+            const fs = require('node:fs');
+            const platforms = [
+              { runner: 'ubuntu-latest', rust_target: 'x86_64-unknown-linux-gnu', vsix_target: 'linux-x64' },
+              { runner: 'macos-26-intel', rust_target: 'x86_64-apple-darwin', vsix_target: 'darwin-x64' },
+              { runner: 'macos-26', rust_target: 'aarch64-apple-darwin', vsix_target: 'darwin-arm64' },
+              { runner: 'windows-latest', rust_target: 'x86_64-pc-windows-msvc', vsix_target: 'win32-x64' },
+            ];
+            core.setOutput('platforms', platforms);
             const retry = Number(process.env.GITHUB_RUN_ATTEMPT) > 1;
             const artifacts = retry ? await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
               ...context.repo, run_id: context.runId, per_page: 100,
@@ -69,6 +108,7 @@ jobs:
             const planFile = 'release-plan.json';
             const restored = fs.existsSync(planFile);
             const releasePlan = restored ? JSON.parse(fs.readFileSync(planFile)) : await createReleasePlan();
+            if (releasePlan.some(r => r.sha !== context.sha)) throw new Error('Release plan belongs to another commit');
             if (releasePlan.length && !restored) {
               fs.writeFileSync(planFile, JSON.stringify(releasePlan));
               core.setOutput('save_plan', true);
@@ -85,26 +125,17 @@ jobs:
               const manifest = await Manifest.fromManifest(client, 'master',
                 '.github/release-please/config.json', '.github/release-please/manifest.json',
                 { draft: process.env.PUBLISH_GITHUB_RELEASES?.toLowerCase() === 'false' });
+              const inputs = fs.existsSync('release-inputs.json') ? JSON.parse(fs.readFileSync('release-inputs.json')) : [];
               const pending = await manifest.buildReleases();
-              // Pending releases can include drafts created by an earlier master run.
               const existing = await github.paginate(github.rest.repos.listReleases, {
                 ...context.repo, per_page: 100,
                 headers: { authorization: `Bearer ${process.env.APP_TOKEN}` },
               });
-              // Recover a run interrupted after creation but before the plan upload.
-              if (retry && !pending.some(r => r.sha === context.sha)) {
-                const versions = await client.getFileJson('.github/release-please/manifest.json', context.sha);
-                const recovered = [];
-                for (const [path, { component }] of Object.entries(manifest.repositoryConfig)) {
-                  const version = versions[path];
-                  const tag = `${component}-v${version}`;
-                  const found = existing.find(r => r.target_commitish === context.sha && r.tag_name === tag);
-                  if (found) recovered.push({ id: found.id, tag, sha: context.sha, version, component });
+              if (!inputs.length) {
+                if (pending.length) {
+                  core.info('Pending releases belong to their original push runs');
+                  return [];
                 }
-                if (recovered.length) return recovered;
-                if (pending.length) throw new Error('Pending releases belong to a different commit');
-              }
-              if (!pending.length) {
                 // Release Please's GraphQL iterator omits drafts without a tag commit.
                 const tagged = client.releaseIterator.bind(client);
                 client.releaseIterator = async function* (options) {
@@ -121,28 +152,44 @@ jobs:
                 await manifest.createPullRequests();
                 return [];
               }
-              const planned = new Map(pending.map(r => [r.tag.toString(), r.sha]));
+              if (inputs.some(r => r.sha !== context.sha)) throw new Error('Release inputs belong to another commit');
+              const planned = new Map(inputs.map(r => [r.tag, r.sha]));
+              const tagged = new Set();
               for await (const { name, sha } of client.tagIterator()) {
-                if (planned.has(name) && planned.get(name) !== sha) {
-                  throw new Error(`${name} points to ${sha}, expected ${planned.get(name)}`);
+                if (!planned.has(name)) continue;
+                if (planned.get(name) !== sha) throw new Error(`${name} points to ${sha}, expected ${planned.get(name)}`);
+                tagged.add(name);
+              }
+              const releases = new Map();
+              for (const r of existing) {
+                if (!planned.has(r.tag_name)) continue;
+                if (!tagged.has(r.tag_name) && r.target_commitish !== planned.get(r.tag_name)) {
+                  throw new Error(`Conflicting release for ${r.tag_name}`);
                 }
+                releases.set(r.tag_name, r);
               }
 
-              // A previous attempt can stop between two releases of the same PR.
-              if (existing.length) {
+              // Freeze the candidates. createReleases normally scans live master again.
+              const owned = pending.filter(r => r.sha === context.sha);
+              if (owned.length) {
+                const tags = new Set(owned.map(r => r.tag.toString()));
+                const missing = inputs.filter(r => !tags.has(r.tag));
+                if (missing.length || owned.length !== inputs.length) {
+                  throw new Error(`Release candidates changed. Expected ${inputs.map(r => r.tag).join(', ')}`);
+                }
+                manifest.buildReleases = async () => owned;
                 const create = client.createRelease.bind(client);
                 client.createRelease = (r, opts) => {
                   const tagName = r.tag.toString();
-                  const found = existing.find(e => e.tag_name === tagName);
+                  const found = releases.get(tagName);
                   if (!found) return create(r, opts);
-                  if (found.target_commitish !== r.sha) throw new Error(`Conflicting release for ${tagName}`);
                   return { id: found.id, tagName, sha: r.sha, url: found.html_url };
                 };
+                for (const r of await manifest.createReleases()) releases.set(r.tagName, r);
               }
-              const releases = await manifest.createReleases();
-              return releases.map(({ id, tagName, sha, path, version }) => ({
-                id, tag: tagName, sha, version, component: manifest.repositoryConfig[path].component,
-              }));
+              const missing = inputs.filter(r => !releases.get(r.tag)?.id);
+              if (missing.length) throw new Error(`Missing releases: ${missing.map(r => r.tag).join(', ')}`);
+              return inputs.map(r => ({ ...r, id: releases.get(r.tag).id }));
             }
       - name: Save release IDs and build inputs for reruns
         if: steps.plan.outputs.save_plan == 'true'
@@ -285,26 +332,16 @@ jobs:
       fail-fast: false
       matrix:
         release: ${{ fromJSON(needs.release.outputs.binary_releases) }}
-        platform: &platforms
-          - runner: ubuntu-latest
-            vsix_target: linux-x64
-            rust_target: x86_64-unknown-linux-gnu
-          - runner: macos-26-intel
-            vsix_target: darwin-x64
-            rust_target: x86_64-apple-darwin
-          - runner: macos-26
-            vsix_target: darwin-arm64
-            rust_target: aarch64-apple-darwin
-          - runner: windows-latest
-            vsix_target: win32-x64
-            rust_target: x86_64-pc-windows-msvc
+        platform: &platforms ${{ fromJSON(needs.release.outputs.platforms) }}
     env:
       component: ${{ matrix.release.component }}
       ${{ insert }}: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v7
-        if: &buildBinary "!contains(fromJSON(needs.release.outputs.artifact_names), format('{0}-{1}', env.component, env.rust_target))"
+        if: &buildBinary "!contains(fromJSON(needs.release.outputs.artifact_names), format('{0}-{1}-{2}', env.component, github.sha, env.rust_target))"
         with: { ref: "${{ matrix.release.sha }}", persist-credentials: false }
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        if: *buildBinary
       - run: rustup install --no-self-update
         if: *buildBinary
       - run: rustup target add '${{ env.rust_target }}'
@@ -333,7 +370,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: *buildBinary
         with:
-          name: ${{ env.component }}-${{ env.rust_target }}
+          name: ${{ env.component }}-${{ github.sha }}-${{ env.rust_target }}
           path: target/distrib/${{ env.component }}-${{ env.rust_target }}.*
           if-no-files-found: error
 
@@ -354,14 +391,14 @@ jobs:
     env:
       component: ${{ matrix.release.component }}
       release: ${{ toJSON(matrix.release) }}
-      expected_asset_count: 4
+      platforms: ${{ needs.release.outputs.platforms }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: ${{ env.component }}-*
+          pattern: ${{ env.component }}-${{ matrix.release.sha }}-*
           merge-multiple: true
           path: archives
       - uses: actions/github-script@v9
@@ -373,13 +410,19 @@ jobs:
             const { hash } = require('node:crypto');
             const { readFile } = require('node:fs/promises');
             const { basename } = require('node:path');
-            const { asset_glob, expected_asset_count } = process.env;
-            const { id, tag, sha } = JSON.parse(process.env.release);
-            const globber = await glob.create(asset_glob);
+            const { id, tag, sha, component } = JSON.parse(process.env.release);
+            const globber = await glob.create(process.env.asset_glob);
             const files = await globber.glob();
-            if (!files.length || files.length !== Number(expected_asset_count)) {
-              throw new Error(`Expected ${expected_asset_count} files for ${tag}, found ${files.length}`);
+            const platforms = JSON.parse(process.env.platforms);
+            if (component !== 'vscode-plugin') {
+              const names = new Set(files.map(file => basename(file)));
+              for (const { rust_target } of platforms) {
+                const extension = rust_target.includes('windows') ? 'zip' : 'tar.gz';
+                const name = `${component}-${rust_target}.${extension}`;
+                if (!names.has(name)) throw new Error(`Missing archive ${name}`);
+              }
             }
+            if (!files.length || files.length !== platforms.length) throw new Error(`Incomplete assets for ${tag}`);
 
             const { repos } = github.rest;
             const releaseParams = { ...context.repo, release_id: id };
@@ -399,7 +442,7 @@ jobs:
               if (refs.some(r => r.ref === `refs/tags/${tag}`)) {
                 const { data } = await repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
                 if (data.sha !== sha) throw new Error(`${tag} points to a different commit`);
-              } else if (release.target_commitish !== sha) {
+              } else if (!release.draft || release.target_commitish !== sha) {
                 throw new Error(`Release target changed for ${tag}`);
               }
             }
@@ -418,12 +461,16 @@ jobs:
             }
 
             // A retry can verify an immutable release, but only a draft can be repaired.
-            const { data: current } = await repos.getRelease(releaseParams);
-            const matches = a => a.state === 'uploaded' && a.size > 0 && a.digest === digests.get(a.name);
-            await verifyReleaseCommit(current);
-            if (current.assets.length !== files.length || !current.assets.every(matches)) {
-              throw new Error(`${current.draft ? 'Draft' : 'Published'} release ${tag} has missing or mismatched assets`);
+            async function verifyAssets() {
+              const { data: current } = await repos.getRelease(releaseParams);
+              await verifyReleaseCommit(current);
+              const matches = a => a.state === 'uploaded' && a.size > 0 && a.digest === digests.get(a.name);
+              if (current.assets.length !== files.length || !current.assets.every(matches)) {
+                throw new Error(`${current.draft ? 'Draft' : 'Published'} release ${tag} has missing or mismatched assets`);
+              }
+              return current;
             }
+            const current = await verifyAssets();
             if (!current.draft) return core.info(`Verified published assets for ${tag}`);
 
             const stableServer = r => !r.prerelease && /^wit-lsp-v\d+\.\d+\.\d+$/.test(r.tag_name);
@@ -432,13 +479,12 @@ jobs:
             const latest = stableServer(current) && !releases.some(r =>
               !r.draft && stableServer(r) && r.tag_name.localeCompare(tag, 'en', { numeric: true }) >= 0);
             await repos.updateRelease({ ...releaseParams, draft: false, make_latest: String(latest) });
+            if ((await verifyAssets()).draft) throw new Error(`${tag} is still a draft`);
 
   build-vsix:
     name: Package the VS Code plugin (${{ matrix.platform.vsix_target }})
     needs: release
     if: needs.release.outputs.vscode_release != ''
-    outputs:
-      expected_asset_count: ${{ strategy.job-total }}
     runs-on: ${{ matrix.platform.runner }}
     cache-mode: write-only
     strategy:
@@ -453,8 +499,10 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-        if: &buildVsix "!contains(fromJSON(needs.release.outputs.artifact_names), format('vsix-{0}', env.vsix_target))"
+        if: &buildVsix "!contains(fromJSON(needs.release.outputs.artifact_names), format('vsix-{0}-{1}', github.sha, env.vsix_target))"
         with: { ref: "${{ fromJSON(needs.release.outputs.vscode_release).sha }}", persist-credentials: false }
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+        if: *buildVsix
       - run: rustup install --no-self-update
         if: *buildVsix
       - run: rustup target add '${{ env.rust_target }}'
@@ -479,7 +527,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: *buildVsix
         with:
-          name: vsix-${{ env.vsix_target }}
+          name: vsix-${{ github.sha }}-${{ env.vsix_target }}
           path: plugins/vscode/*.vsix
           if-no-files-found: error
 
@@ -488,7 +536,7 @@ jobs:
     needs: [release, build-vsix]
     env: &vsixRelease
       release: ${{ needs.release.outputs.vscode_release }}
-      expected_asset_count: ${{ needs.build-vsix.outputs.expected_asset_count }}
+      platforms: ${{ needs.release.outputs.platforms }}
     if: needs.release.outputs.publish_github_releases == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -497,7 +545,7 @@ jobs:
       - &downloadVsix
         uses: actions/download-artifact@v8
         with:
-          pattern: vsix-*
+          pattern: vsix-${{ fromJSON(needs.release.outputs.vscode_release).sha }}-*
           merge-multiple: true
           path: packages
       - &verifyVsix
@@ -514,8 +562,12 @@ jobs:
             if (`vscode-plugin-v${expected.version}` !== tag) throw new Error(`Extension version does not match ${tag}`);
             const globber = await glob.create('packages/*.vsix');
             const files = await globber.glob();
-            if (!files.length || files.length !== Number(process.env.expected_asset_count)) throw new Error(`Incomplete VSIX set for ${tag}`);
+            const targets = new Set(JSON.parse(process.env.platforms).map(p => p.vsix_target));
+            if (!files.length || files.length !== targets.size) throw new Error(`Incomplete VSIX set for ${tag}`);
             for (const file of files) {
+              const manifest = await exec.getExecOutput('unzip', ['-p', file, 'extension.vsixmanifest'], { silent: true });
+              const target = manifest.stdout.match(/\bTargetPlatform="([^"]+)"/)?.[1];
+              if (!targets.delete(target)) throw new Error(`Unexpected or duplicate VSIX target in ${file}`);
               const { stdout } = await exec.getExecOutput('unzip', ['-p', file, 'extension/package.json'], { silent: true });
               const pkg = JSON.parse(stdout);
               if (['name', 'publisher', 'version'].some(key => pkg[key] !== expected[key])) {
