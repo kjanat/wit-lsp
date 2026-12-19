@@ -107,7 +107,7 @@
     "workspaceContains:**/*.wit"
   ],
   "dependencies": {
-    "markdown-it": "^14.1.0",
+    "markdown-it": "^14.3.3",
     "vscode-languageclient": "^9.0.1"
   },
   "devDependencies": {
