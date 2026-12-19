@@ -108,7 +108,7 @@ jobs:
   codecov:
     name: Upload coverage to Codecov
     needs: code-coverage
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     permissions:
       contents: read
       id-token: write
@@ -121,7 +121,7 @@ jobs:
           name: coverage-lcov
           path: ${{ runner.temp }}/coverage
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@e784a0c49641e89aa731a998c4bb980a218893c8 # codecov/codecov-action#1981
         with:
           use_oidc: true
           files: ${{ runner.temp }}/coverage/lcov.info
