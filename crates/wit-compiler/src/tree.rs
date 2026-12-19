@@ -286,7 +286,12 @@ impl PartialEq for Tree {
         loop {
             match (left.next(), right.next()) {
                 (Some(lhs), Some(rhs)) => {
-                    if lhs.range() != rhs.range() || lhs.kind_id() != rhs.kind_id() {
+                    if lhs.range() != rhs.range()
+                        || lhs.kind_id() != rhs.kind_id()
+                        || lhs.is_missing() != rhs.is_missing()
+                        || lhs.is_error() != rhs.is_error()
+                        || lhs.has_error() != rhs.has_error()
+                    {
                         return false;
                     }
                 }

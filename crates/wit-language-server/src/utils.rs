@@ -5,7 +5,7 @@ use tower_lsp::{
 use wit_compiler::{
     Db,
     diagnostics::{Diagnostic, Location},
-    queries::{LineNumbers, SourceFile, Workspace, calculate_line_numbers},
+    queries::{LineNumbers, SourceEdit, SourceFile, Workspace, calculate_line_numbers},
 };
 
 /// Translate the server's UTF-16 positions and the parser's UTF-8 byte offsets.
@@ -19,7 +19,14 @@ impl<'a> Positions<'a> {
     pub fn for_text(src: &'a str) -> Self {
         Self {
             src,
-            lines: LineNumbers::for_text(src.into()),
+            lines: LineNumbers::for_str(src),
+        }
+    }
+
+    pub fn for_edit(edit: &'a SourceEdit<'_>) -> Self {
+        Self {
+            src: edit.text(),
+            lines: edit.line_numbers().clone(),
         }
     }
 
@@ -85,12 +92,20 @@ impl<'a> Positions<'a> {
         Ok(start + line.len())
     }
 
-    pub fn to_range(&self, range: Range) -> Result<tree_sitter::Range, Error> {
+    pub fn byte_range(&self, range: Range) -> Result<std::ops::Range<usize>, Error> {
         let start_byte = self.to_offset(range.start)?;
         let end_byte = self.to_offset(range.end)?;
         if start_byte > end_byte {
             return Err(Error::invalid_params("Range ends before it starts"));
         }
+        Ok(start_byte..end_byte)
+    }
+
+    pub fn to_range(&self, range: Range) -> Result<tree_sitter::Range, Error> {
+        let std::ops::Range {
+            start: start_byte,
+            end: end_byte,
+        } = self.byte_range(range)?;
         Ok(tree_sitter::Range {
             start_byte,
             end_byte,

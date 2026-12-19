@@ -53,6 +53,8 @@ impl Workspace {
             let mut files = self.files(db);
             files.remove(&file.path(db));
             self.set_files(db).to(files);
+            // The raw tree is only a hint for future edits of this file.
+            super::parsing::parse_cache(db, file).lock().unwrap().take();
         }
     }
 

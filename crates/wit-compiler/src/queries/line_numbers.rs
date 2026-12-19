@@ -17,11 +17,15 @@ pub fn calculate_line_numbers(db: &dyn Db, file: SourceFile) -> LineNumbers {
 pub struct LineNumbers {
     line_starts: Vector<usize>,
     editor_starts: Option<Vector<usize>>,
-    src: Text,
+    len: usize,
 }
 
 impl LineNumbers {
     pub fn for_text(src: Text) -> Self {
+        Self::for_str(&src)
+    }
+
+    pub fn for_str(src: &str) -> Self {
         let mut line_starts = Vector::unit(0);
         let mut editor_starts = None;
         for (i, newline) in src.match_indices(['\r', '\n']) {
@@ -42,7 +46,7 @@ impl LineNumbers {
         LineNumbers {
             line_starts,
             editor_starts,
-            src,
+            len: src.len(),
         }
     }
 
@@ -55,10 +59,10 @@ impl LineNumbers {
     ///
     /// If the byte index is past the end of the file, an error is returned.
     pub fn line_index(&self, byte_offset: usize) -> Result<usize, CodespanError> {
-        if byte_offset > self.src.len() {
+        if byte_offset > self.len {
             return Err(CodespanError::IndexTooLarge {
                 given: byte_offset,
-                max: self.src.len(),
+                max: self.len,
             });
         }
 
@@ -86,7 +90,7 @@ impl LineNumbers {
                 .get(line_index)
                 .cloned()
                 .expect("failed despite previous check")),
-            Ordering::Equal => Ok(self.src.len()),
+            Ordering::Equal => Ok(self.len),
             Ordering::Greater => Err(CodespanError::LineTooLarge {
                 given: line_index,
                 max: self.line_starts.len() - 1,
