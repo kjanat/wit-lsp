@@ -2,7 +2,8 @@
     "release-type": "rust",
     "packages": {
         "crates/wit-compiler": {
-            "component": "wit-compiler"
+            "component": "wit-compiler",
+            "bump-minor-pre-major": true
         },
         "crates/wit-cli": {
             "component": "wit-cli"
