@@ -59,8 +59,7 @@ jobs:
     cache-mode: write-only
     steps:
       - uses: actions/checkout@v7
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
+      - run: rustup install --no-self-update
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
       - name: Install cargo-workspaces
@@ -95,8 +94,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
+      - run: rustup install --no-self-update
       - run: rustup target add "$TARGET"
       - uses: Swatinem/rust-cache@v2
         with:
@@ -111,7 +109,7 @@ jobs:
           else
             tar -czf "target/distrib/wit-lsp-$TARGET.tar.gz" LICENSE_APACHE.md LICENSE_MIT.md -C "target/$TARGET/dist" wit-lsp
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wit-lsp-${{ matrix.target }}
           path: target/distrib/wit-lsp-${{ matrix.target }}.*
@@ -124,7 +122,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: wit-lsp-*
           merge-multiple: true
@@ -190,8 +188,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
+      - run: rustup install --no-self-update
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
       - name: Setup Node

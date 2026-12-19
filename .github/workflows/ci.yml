@@ -34,8 +34,7 @@ jobs:
           git config --global core.autocrlf false
           git config --global core.eol lf
       - uses: actions/checkout@v7
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
+      - run: rustup install --no-self-update
       - name: Install Nextest
         uses: taiki-e/install-action@nextest
       - name: Rust Cache
@@ -54,10 +53,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - run: rustup install --no-self-update
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
       - name: Check Formatting
         run: cargo fmt --all --verbose --check
       - name: Clippy
@@ -71,10 +69,9 @@ jobs:
         working-directory: plugins/vscode
     steps:
       - uses: actions/checkout@v7
+      - run: rustup install --no-self-update
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -94,14 +91,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Rust Cache
+      - run: rustup install --no-self-update
+      - name: Install Nextest
         uses: taiki-e/install-action@nextest
       - name: Install llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
       - name: Generate Code Coverage
         run: cargo llvm-cov --all-features --workspace --lcov --output-path lcov.info
       - name: Upload coverage to Codecov
@@ -116,14 +112,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Rust Cache
+      - run: rustup install --no-self-update
+      - name: Install Nextest
         uses: taiki-e/install-action@nextest
       - name: Install llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
       - name: Generate Docs
         run: cargo xtask doc
         env:
