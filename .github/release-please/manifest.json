@@ -1,0 +1,7 @@
+{
+    "crates/wit-cli": "0.0.0",
+    "crates/wit-compiler": "0.2.0",
+    "crates/wit-lsp": "0.2.0",
+    "crates/wit-syntax": "0.0.0",
+    "plugins/vscode": "1.1.0"
+}
