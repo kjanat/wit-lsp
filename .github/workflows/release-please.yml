@@ -195,13 +195,17 @@ jobs:
       - name: Compile
         run: cargo build --locked --profile dist --package "$BINARY" --bin "$BINARY" --target "$TARGET"
       - name: Package binary and licenses
+        env:
+          ARCHIVE: target/distrib/${{ env.BINARY }}-${{ env.TARGET }}
+          DIST: target/${{ env.TARGET }}/dist
+          command: >-
+            ${{ case(runner.os == 'Windows',
+              'python -m zipfile -c "$ARCHIVE.zip" "$DIST/$BINARY.exe" LICENSE_APACHE.md LICENSE_MIT.md',
+              'tar -czf "$ARCHIVE.tar.gz" LICENSE_APACHE.md LICENSE_MIT.md -C "$DIST" "$BINARY"'
+            ) }}
         run: |
           mkdir -p target/distrib
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            python -m zipfile -c "target/distrib/$BINARY-$TARGET.zip" "target/$TARGET/dist/$BINARY.exe" LICENSE_APACHE.md LICENSE_MIT.md
-          else
-            tar -czf "target/distrib/$BINARY-$TARGET.tar.gz" LICENSE_APACHE.md LICENSE_MIT.md -C "target/$TARGET/dist" "$BINARY"
-          fi
+          ${{ env.command }}
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.BINARY }}-${{ matrix.target }}
