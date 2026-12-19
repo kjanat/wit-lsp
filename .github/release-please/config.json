@@ -1,6 +1,5 @@
 {
     "release-type": "rust",
-    "force-tag-creation": true,
     "make-latest": false,
     "packages": {
         "crates/wit-compiler": {

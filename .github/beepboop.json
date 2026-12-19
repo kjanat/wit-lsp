@@ -1,45 +1,45 @@
 {
-  "$schema": "https://beepboop.kjanat.dev/schema/v1.json",
-  "extends": [
-    "beepboop:default"
-  ],
-  "streams": {
-    "main": {
-      "versionScope": "per-package",
-      "workflows": {
-        "wit-syntax": {
-          "file": "release-please.yml",
-          "mode": "observe",
-          "ref": "refs/tags/wit-syntax-v*",
-          "publications": [
-            "pkg:cargo/wit-syntax"
-          ]
-        },
-        "wit-compiler": {
-          "file": "release-please.yml",
-          "mode": "observe",
-          "ref": "refs/tags/wit-compiler-v*",
-          "publications": [
-            "pkg:cargo/wit-compiler"
-          ]
-        },
-        "wit-lsp": {
-          "file": "release-please.yml",
-          "mode": "observe",
-          "ref": "refs/tags/wit-lsp-v*",
-          "publications": [
-            "pkg:cargo/wit-lsp"
-          ]
-        },
-        "wit-cli": {
-          "file": "release-please.yml",
-          "mode": "observe",
-          "ref": "refs/tags/wit-cli-v*",
-          "publications": [
-            "pkg:cargo/wit-cli"
-          ]
+    "$schema": "https://beepboop.kjanat.dev/schema/v1.json",
+    "extends": [
+        "beepboop:default"
+    ],
+    "streams": {
+        "main": {
+            "versionScope": "per-package",
+            "workflows": {
+                "wit-syntax": {
+                    "file": "release-please.yml",
+                    "mode": "observe",
+                    "ref": "refs/heads/master",
+                    "publications": [
+                        "pkg:cargo/wit-syntax"
+                    ]
+                },
+                "wit-compiler": {
+                    "file": "release-please.yml",
+                    "mode": "observe",
+                    "ref": "refs/heads/master",
+                    "publications": [
+                        "pkg:cargo/wit-compiler"
+                    ]
+                },
+                "wit-lsp": {
+                    "file": "release-please.yml",
+                    "mode": "observe",
+                    "ref": "refs/heads/master",
+                    "publications": [
+                        "pkg:cargo/wit-lsp"
+                    ]
+                },
+                "wit-cli": {
+                    "file": "release-please.yml",
+                    "mode": "observe",
+                    "ref": "refs/heads/master",
+                    "publications": [
+                        "pkg:cargo/wit-cli"
+                    ]
+                }
+            }
         }
-      }
     }
-  }
 }

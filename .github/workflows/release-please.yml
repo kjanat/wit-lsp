@@ -3,7 +3,6 @@ name: Release Please
 on:
   push:
     branches: [master]
-    tags: ["wit-lsp-v*", "wit-cli-v*", "wit-compiler-v*", "wit-syntax-v*", "vscode-plugin-v*"]
   repository_dispatch:
 
 permissions:
@@ -21,13 +20,31 @@ env:
 
 jobs:
   release:
-    name: Create Release
+    name: Create releases
+    concurrency:
+      group: release-please-master
+      queue: max
+    outputs:
+      publish_github_releases: ${{ env.PUBLISH_GITHUB_RELEASES != 'false' }}
+      publish_vscode_marketplace: ${{ env.PUBLISH_VSCODE_MARKETPLACE == 'true' }}
+      publish_open_vsx: ${{ env.PUBLISH_OPEN_VSX == 'true' }}
+      artifact_names: ${{ steps.plan.outputs.artifact_names }}
+      binary_releases: ${{ steps.plan.outputs.binary_releases }}
+      crate_releases: ${{ steps.plan.outputs.crate_releases }}
+      vscode_release: ${{ steps.plan.outputs.vscode_release }}
     if: github.repository_owner == 'kjanat' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       id-token: write
     steps:
+      - name: Restore this run's release plan
+        if: github.run_attempt > 1
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-plan
+          merge-multiple: true
       - name: Install release-please
         run: npm i --no-save '${{ format('release-please@{0}', env.RELEASE_PLEASE_VERSION) }}'
       - uses: kjanat/beepboop/actions/token@v1
@@ -36,58 +53,135 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
       - name: Update the release PR or publish its merged versions
+        id: plan
         uses: actions/github-script@v9
+        env:
+          APP_TOKEN: ${{ steps.beepboop.outputs.token }}
         with:
-          github-token: ${{ steps.beepboop.outputs.token }}
           script: |
-            const { GitHub, Manifest } = require('release-please');
-            const client = await GitHub.create({ ...context.repo, token: core.getInput('github-token') });
-            const manifest = await Manifest.fromManifest(client, 'master',
-              '.github/release-please/config.json', '.github/release-please/manifest.json',
-              { draft: process.env.PUBLISH_GITHUB_RELEASES?.toLowerCase() === 'false' });
-            const pending = await manifest.buildReleases();
-            if (!pending.length) return manifest.createPullRequests();
+            const fs = require('node:fs');
+            const retry = Number(process.env.GITHUB_RUN_ATTEMPT) > 1;
+            const artifacts = retry ? await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+              ...context.repo, run_id: context.runId, per_page: 100,
+            }) : [];
+            core.setOutput('artifact_names', artifacts.filter(a => !a.expired).map(a => a.name));
 
-            // Release Please reuses existing tags without checking their commits.
-            const planned = new Map(pending.map(r => [r.tag.toString(), r.sha]));
-            for await (const { name, sha } of client.tagIterator()) {
-              if (planned.has(name) && planned.get(name) !== sha) {
-                throw new Error(`${name} points to ${sha}, expected ${planned.get(name)}`);
-              }
+            const planFile = 'release-plan.json';
+            const restored = fs.existsSync(planFile);
+            const releasePlan = restored ? JSON.parse(fs.readFileSync(planFile)) : await createReleasePlan();
+            if (releasePlan.length && !restored) {
+              fs.writeFileSync(planFile, JSON.stringify(releasePlan));
+              core.setOutput('save_plan', true);
             }
-            await manifest.createReleases();
+            const crates = releasePlan.filter(r => r.component.startsWith('wit-'));
+            core.setOutput('crate_releases', process.env.PUBLISH_CRATES_IO?.toLowerCase() === 'true'
+              ? Object.fromEntries(crates.map(r => [r.component, r])) : {});
+            core.setOutput('binary_releases', releasePlan.filter(r => ['wit-lsp', 'wit-cli'].includes(r.component)));
+            core.setOutput('vscode_release', releasePlan.find(r => r.component === 'vscode-plugin') ?? '');
 
-  publish-to-crates-io:
-    name: Publish ${{ github.ref_name }} to crates.io
+            async function createReleasePlan() {
+              const { GitHub, Manifest } = require('release-please');
+              const client = await GitHub.create({ ...context.repo, token: process.env.APP_TOKEN });
+              const manifest = await Manifest.fromManifest(client, 'master',
+                '.github/release-please/config.json', '.github/release-please/manifest.json',
+                { draft: process.env.PUBLISH_GITHUB_RELEASES?.toLowerCase() === 'false' });
+              const pending = await manifest.buildReleases();
+              // Pending releases can include drafts created by an earlier master run.
+              const existing = await github.paginate(github.rest.repos.listReleases, {
+                ...context.repo, per_page: 100,
+                headers: { authorization: `Bearer ${process.env.APP_TOKEN}` },
+              });
+              // Recover a run interrupted after creation but before the plan upload.
+              if (retry && !pending.some(r => r.sha === context.sha)) {
+                const versions = await client.getFileJson('.github/release-please/manifest.json', context.sha);
+                const recovered = [];
+                for (const [path, { component }] of Object.entries(manifest.repositoryConfig)) {
+                  const version = versions[path];
+                  const tag = `${component}-v${version}`;
+                  const found = existing.find(r => r.target_commitish === context.sha && r.tag_name === tag);
+                  if (found) recovered.push({ id: found.id, tag, sha: context.sha, version, component });
+                }
+                if (recovered.length) return recovered;
+                if (pending.length) throw new Error('Pending releases belong to a different commit');
+              }
+              if (!pending.length) {
+                // Release Please's GraphQL iterator omits drafts without a tag commit.
+                const tagged = client.releaseIterator.bind(client);
+                client.releaseIterator = async function* (options) {
+                  const drafts = new Set();
+                  for (const r of existing) {
+                    if (!r.draft || !/^[0-9a-f]{40}$/.test(r.target_commitish)) continue;
+                    drafts.add(r.tag_name);
+                    yield { tagName: r.tag_name, sha: r.target_commitish, notes: r.body, draft: true };
+                  }
+                  for await (const r of tagged(options)) {
+                    if (!drafts.has(r.tagName)) yield r;
+                  }
+                };
+                await manifest.createPullRequests();
+                return [];
+              }
+              const planned = new Map(pending.map(r => [r.tag.toString(), r.sha]));
+              for await (const { name, sha } of client.tagIterator()) {
+                if (planned.has(name) && planned.get(name) !== sha) {
+                  throw new Error(`${name} points to ${sha}, expected ${planned.get(name)}`);
+                }
+              }
+
+              // A previous attempt can stop between two releases of the same PR.
+              if (existing.length) {
+                const create = client.createRelease.bind(client);
+                client.createRelease = (r, opts) => {
+                  const tagName = r.tag.toString();
+                  const found = existing.find(e => e.tag_name === tagName);
+                  if (!found) return create(r, opts);
+                  if (found.target_commitish !== r.sha) throw new Error(`Conflicting release for ${tagName}`);
+                  return { id: found.id, tagName, sha: r.sha, url: found.html_url };
+                };
+              }
+              const releases = await manifest.createReleases();
+              return releases.map(({ id, tagName, sha, path, version }) => ({
+                id, tag: tagName, sha, version, component: manifest.repositoryConfig[path].component,
+              }));
+            }
+      - name: Save release IDs and build inputs for reruns
+        if: steps.plan.outputs.save_plan == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-plan
+          path: release-plan.json
+          if-no-files-found: error
+
+  publish-wit-syntax:
+    needs: release
     if: >-
-      github.repository_owner == 'kjanat' && !github.event.deleted &&
-      startsWith(github.ref, 'refs/tags/wit-') &&
-      format('{0}', fromJSON(vars.RELEASE_SETTINGS || '{}').PUBLISH_CRATES_IO) == 'true'
-    permissions:
-      contents: read
-      id-token: write
+      !cancelled() && !failure() && needs.release.result == 'success' && fromJSON(needs.release.outputs.crate_releases).wit-syntax != null
+    env:
+      ${{ insert }}: ${{ fromJSON(needs.release.outputs.crate_releases).wit-syntax }}
     runs-on: ubuntu-latest
     environment: crates-io
     cache-mode: write-only
-    steps:
+    permissions: &cratePermissions
+      contents: read
+      id-token: write
+    steps: &publishCrate
       - uses: actions/checkout@v7
-        with: { persist-credentials: false }
+        with: { ref: "${{ env.sha }}", persist-credentials: false }
       - run: rustup install --no-self-update
       - uses: Swatinem/rust-cache@v2
-      - name: Publish the tagged crate
+      - name: Publish the released crate
         uses: actions/github-script@v9
-        id: crates
+        id: publish_crate
         with:
           result-encoding: string
           script: |
-            const { setTimeout: sleep } = require('node:timers/promises');
             // Only the final publish receives a registry token.
             const {
               ACTIONS_ID_TOKEN_REQUEST_TOKEN, ACTIONS_ID_TOKEN_REQUEST_URL, CARGO_REGISTRY_TOKEN, ...env
             } = process.env;
-            const tag = env.GITHUB_REF_NAME;
+            const { tag, component, version, sha } = env;
 
-            async function crates(method, path, { headers, body } = {}) {
+            async function cratesIoRequest(method, path, { headers, body } = {}) {
               const response = await fetch(`https://crates.io/api/v1/${path}`, {
                 method, body, redirect: 'error',
                 headers: { 'User-Agent': `${env.GITHUB_REPOSITORY} (GitHub Actions)`, ...headers },
@@ -101,32 +195,25 @@ jobs:
             const metadata = await exec.getExecOutput('cargo',
               ['metadata', '--locked', '--no-deps', '--format-version', '1'], { env, silent: true });
             const { packages } = JSON.parse(metadata.stdout);
-            const pkg = packages.find(p => `${p.name}-v${p.version}` === tag);
+            const pkg = packages.find(p => p.name === component && p.version === version);
             if (!pkg) throw new Error(`No workspace package matches ${tag}`);
 
-            const crate = await crates('GET', `crates/${pkg.name}`);
+            const crate = await cratesIoRequest('GET', `crates/${pkg.name}`);
             if (crate?.versions.some(v => v.num === pkg.version)) return core.info(`${tag} already published`);
 
-            // Tag builds run concurrently. Let Cargo decide when the registry satisfies the manifest.
             const args = ['publish', '--locked', '--package', pkg.name];
-            const local = packages.map(p => p.name);
-            for (let attempt = 0; ; attempt++) {
-              const { exitCode, stderr } = await exec.getExecOutput('cargo', [...args, '--dry-run'], {
-                env: { ...env, CARGO_TERM_COLOR: 'never' }, ignoreReturnCode: true,
-              });
-              if (exitCode === 0) break;
-              const missing = stderr.match(/(?:no matching package named|failed to select a version for the requirement) `([\w-]+)/)?.[1];
-              if (!local.includes(missing)) throw new Error(`Cargo dry run failed for ${tag}`);
-              if (attempt === 20) throw new Error(`Timed out waiting for ${missing} on crates.io`);
-              core.info(`Waiting 30s for ${missing} on crates.io`);
-              await sleep(30_000);
+            await exec.exec('cargo', [...args, '--dry-run'], { env });
+            const refs = await github.paginate(github.rest.git.listMatchingRefs, { ...context.repo, ref: `tags/${tag}` });
+            if (refs.some(r => r.ref === `refs/tags/${tag}`)) {
+              const { data } = await github.rest.repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
+              if (data.sha !== sha) throw new Error(`${tag} points to a different commit`);
             }
-
-            const { data: commit } = await github.rest.repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
-            if (commit.sha !== context.sha) throw new Error(`${tag} moved during the build`);
+            if (crate === undefined && sha !== context.sha) {
+              throw new Error(`First publication of ${tag} requires the original run at ${sha} for BeepBoop`);
+            }
             if (crate === undefined) return 'bootstrap';
             const endpoint = 'trusted_publishing/tokens';
-            const { token } = await crates('POST', endpoint, {
+            const { token } = await cratesIoRequest('POST', endpoint, {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ jwt: await core.getIDToken('crates.io') }),
             });
@@ -135,121 +222,188 @@ jobs:
             try {
               await exec.exec('cargo', args, { env: { ...env, CARGO_REGISTRY_TOKEN: token } });
             } finally {
-              await crates('DELETE', endpoint, { headers: { Authorization: `Bearer ${token}` } })
+              await cratesIoRequest('DELETE', endpoint, { headers: { Authorization: `Bearer ${token}` } })
                 .catch(() => core.setFailed('Could not revoke crates.io token. Check the publication before retrying.'));
             }
       - uses: kjanat/beepboop/actions/begin@v1
-        if: steps.crates.outputs.result == 'bootstrap'
+        if: steps.publish_crate.outputs.result == 'bootstrap'
         id: beepboop
+        with:
+          operation: ${{ env.component }}
+          version: ${{ env.version }}
       - uses: kjanat/beepboop/actions/publish@v1
-        if: steps.crates.outputs.result == 'bootstrap'
+        if: steps.publish_crate.outputs.result == 'bootstrap'
         with:
           execution-id: ${{ steps.beepboop.outputs.execution-id }}
 
-  build-binary-artifacts:
-    name: Build ${{ github.ref_name }} (${{ matrix.target }})
+  publish-wit-compiler:
+    needs: [release, publish-wit-syntax]
     if: >-
-      github.repository_owner == 'kjanat' && !github.event.deleted &&
-      (startsWith(github.ref, 'refs/tags/wit-lsp-v') || startsWith(github.ref, 'refs/tags/wit-cli-v'))
-    runs-on: ${{ matrix.runner }}
+      !cancelled() && !failure() && needs.release.result == 'success' && fromJSON(needs.release.outputs.crate_releases).wit-compiler != null
+    env:
+      ${{ insert }}: ${{ fromJSON(needs.release.outputs.crate_releases).wit-compiler }}
+    runs-on: ubuntu-latest
+    environment: crates-io
     cache-mode: write-only
-    outputs:
-      count: ${{ strategy.job-total }}
-      github: ${{ env.PUBLISH_GITHUB_RELEASES != 'false' }}
+    permissions: *cratePermissions
+    steps: *publishCrate
+
+  publish-wit-lsp:
+    needs: [release, publish-wit-compiler]
+    if: >-
+      !cancelled() && !failure() && needs.release.result == 'success' && fromJSON(needs.release.outputs.crate_releases).wit-lsp != null
+    env:
+      ${{ insert }}: ${{ fromJSON(needs.release.outputs.crate_releases).wit-lsp }}
+    runs-on: ubuntu-latest
+    environment: crates-io
+    cache-mode: write-only
+    permissions: *cratePermissions
+    steps: *publishCrate
+
+  publish-wit-cli:
+    needs: [release, publish-wit-lsp]
+    if: >-
+      !cancelled() && !failure() && needs.release.result == 'success' && fromJSON(needs.release.outputs.crate_releases).wit-cli != null
+    env:
+      ${{ insert }}: ${{ fromJSON(needs.release.outputs.crate_releases).wit-cli }}
+    runs-on: ubuntu-latest
+    environment: crates-io
+    cache-mode: write-only
+    permissions: *cratePermissions
+    steps: *publishCrate
+
+  build-binaries:
+    name: Build ${{ matrix.release.tag }} (${{ matrix.platform.rust_target }})
+    needs: release
+    if: needs.release.outputs.binary_releases != '[]'
+    runs-on: ${{ matrix.platform.runner }}
+    cache-mode: write-only
     defaults:
       run:
         shell: bash
     strategy:
+      fail-fast: false
       matrix:
-        include:
+        release: ${{ fromJSON(needs.release.outputs.binary_releases) }}
+        platform: &platforms
           - runner: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-          - runner: macos-latest
-            target: x86_64-apple-darwin
-          - runner: macos-latest
-            target: aarch64-apple-darwin
+            vsix_target: linux-x64
+            rust_target: x86_64-unknown-linux-gnu
+          - runner: macos-26-intel
+            vsix_target: darwin-x64
+            rust_target: x86_64-apple-darwin
+          - runner: macos-26
+            vsix_target: darwin-arm64
+            rust_target: aarch64-apple-darwin
           - runner: windows-latest
-            target: x86_64-pc-windows-msvc
+            vsix_target: win32-x64
+            rust_target: x86_64-pc-windows-msvc
     env:
-      BINARY: &binary ${{ case(startsWith(github.ref, 'refs/tags/wit-cli-v'), 'wit-cli', 'wit-lsp') }}
-      ${{ insert }}: ${{ matrix }}
+      component: ${{ matrix.release.component }}
+      ${{ insert }}: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v7
-        with: { persist-credentials: false }
+        if: &buildBinary "!contains(fromJSON(needs.release.outputs.artifact_names), format('{0}-{1}', env.component, env.rust_target))"
+        with: { ref: "${{ matrix.release.sha }}", persist-credentials: false }
       - run: rustup install --no-self-update
-      - run: rustup target add '${{ env.target }}'
+        if: *buildBinary
+      - run: rustup target add '${{ env.rust_target }}'
+        if: *buildBinary
       - uses: Swatinem/rust-cache@v2
-        with: { key: "${{ matrix.target }}" }
+        if: *buildBinary
+        with: { key: "${{ env.rust_target }}" }
       - name: Compile
+        if: *buildBinary
         run: cargo build --locked --profile dist
-          --package "${GITHUB_REF_NAME/-v/@}"
-          --bin '${{ env.BINARY }}'
-          --target '${{ env.target }}'
+          --package '${{ env.component }}@${{ matrix.release.version }}'
+          --bin '${{ env.component }}'
+          --target '${{ env.rust_target }}'
       - name: Package binary and licenses
+        if: *buildBinary
         env:
-          ARCHIVE: target/distrib/${{ env.BINARY }}-${{ env.target }}
-          DIST: target/${{ env.target }}/dist
-          command: >-
+          archive_base: target/distrib/${{ env.component }}-${{ env.rust_target }}
+          dist_dir: target/${{ env.rust_target }}/dist
+          package_command: >-
             mkdir -p target/distrib;
             ${{ case(runner.os == 'Windows',
-              'python -m zipfile -c "${ARCHIVE}.zip" "${DIST}/${BINARY}.exe" LICENSE_APACHE.md LICENSE_MIT.md',
-              'tar -czf "${ARCHIVE}.tar.gz" LICENSE_APACHE.md LICENSE_MIT.md -C "${DIST}" "${BINARY}"'
+              'python -m zipfile -c "${archive_base}.zip" "${dist_dir}/${component}.exe" LICENSE_APACHE.md LICENSE_MIT.md',
+              'tar -czf "${archive_base}.tar.gz" LICENSE_APACHE.md LICENSE_MIT.md -C "${dist_dir}" "${component}"'
             ) }}
-        run: ${{ env.command }}
+        run: ${{ env.package_command }}
       - uses: actions/upload-artifact@v7
+        if: *buildBinary
         with:
-          name: ${{ env.BINARY }}-${{ matrix.target }}
-          path: target/distrib/${{ env.BINARY }}-${{ matrix.target }}.*
+          name: ${{ env.component }}-${{ env.rust_target }}
+          path: target/distrib/${{ env.component }}-${{ env.rust_target }}.*
           if-no-files-found: error
 
-  upload-binary-artifacts:
-    name: Publish ${{ github.ref_name }} on GitHub
-    if: needs.build-binary-artifacts.outputs.github == 'true'
+  publish-binaries-github:
+    name: Publish ${{ matrix.release.tag }} on GitHub
+    # Each upload checks its own four archives, even if the other binary failed.
+    if: >-
+      !cancelled() && needs.release.result == 'success' &&
+      needs.release.outputs.publish_github_releases == 'true' && needs.release.outputs.binary_releases != '[]'
+    needs: [release, build-binaries]
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ${{ fromJSON(needs.release.outputs.binary_releases) }}
     concurrency:
-      group: ${{ case(startsWith(github.ref, 'refs/tags/wit-lsp-v'), 'publish-wit-lsp', github.ref) }}
+      group: publish-${{ matrix.release.component }}
       queue: max
-    needs: build-binary-artifacts
     env:
-      BINARY: *binary
-      ${{ insert }}: ${{ needs.build-binary-artifacts.outputs }}
+      component: ${{ matrix.release.component }}
+      release: ${{ toJSON(matrix.release) }}
+      expected_asset_count: 4
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: ${{ env.BINARY }}-*
+          pattern: ${{ env.component }}-*
           merge-multiple: true
           path: archives
       - uses: actions/github-script@v9
         name: Attach archives and publish the draft
         env:
-          ASSET_GLOB: archives/${{ env.BINARY }}-*
+          asset_glob: archives/${{ env.component }}-*
         with: &uploadAssets
           script: |
             const { hash } = require('node:crypto');
             const { readFile } = require('node:fs/promises');
             const { basename } = require('node:path');
-            const { GITHUB_REF_NAME: tag, ASSET_GLOB, count } = process.env;
-            const globber = await glob.create(ASSET_GLOB);
+            const { asset_glob, expected_asset_count } = process.env;
+            const { id, tag, sha } = JSON.parse(process.env.release);
+            const globber = await glob.create(asset_glob);
             const files = await globber.glob();
-            if (!files.length || files.length !== Number(count)) {
-              throw new Error(`Expected ${count} files for ${tag}, found ${files.length}`);
+            if (!files.length || files.length !== Number(expected_asset_count)) {
+              throw new Error(`Expected ${expected_asset_count} files for ${tag}, found ${files.length}`);
             }
 
-            // The tag push starts the build before Release Please saves the draft.
-            const { setTimeout: sleep } = require('node:timers/promises');
             const { repos } = github.rest;
-            let releases, release;
-            for (let attempt = 0; ; attempt++) {
-              releases = await github.paginate(repos.listReleases, { ...context.repo, per_page: 100 });
-              release = releases.find(r => r.tag_name === tag);
-              if (release) break;
-              if (attempt === 6) throw new Error(`No release for ${tag}. Save a draft and rerun this job.`);
-              await sleep(10_000);
+            const releaseParams = { ...context.repo, release_id: id };
+            const { data: release } = await repos.getRelease(releaseParams).catch(async error => {
+              const replacement = Number(process.env.REPLACEMENT_DRAFT_ID);
+              if (error.status !== 404 || !replacement) throw error;
+              releaseParams.release_id = replacement;
+              const response = await repos.getRelease(releaseParams);
+              // A replacement already published by a prior retry is verified read-only.
+              core.info(`Checking replacement release ${replacement} for missing release ${id}`);
+              return response;
+            });
+            async function verifyReleaseCommit(release) {
+              if (release.tag_name !== tag) throw new Error(`Release tag changed from ${tag}`);
+              // GitHub ignores target_commitish when the tag already exists.
+              const refs = await github.paginate(github.rest.git.listMatchingRefs, { ...context.repo, ref: `tags/${tag}` });
+              if (refs.some(r => r.ref === `refs/tags/${tag}`)) {
+                const { data } = await repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
+                if (data.sha !== sha) throw new Error(`${tag} points to a different commit`);
+              } else if (release.target_commitish !== sha) {
+                throw new Error(`Release target changed for ${tag}`);
+              }
             }
-
-            const target = { ...context.repo, release_id: release.id };
+            await verifyReleaseCommit(release);
             const digests = new Map();
             for (const file of files) {
               const name = basename(file);
@@ -257,90 +411,85 @@ jobs:
               digests.set(name, 'sha256:' + hash('sha256', data));
               if (release.draft && !release.assets.some(asset => asset.name === name)) {
                 await repos.uploadReleaseAsset({
-                  ...target, name, data,
+                  ...releaseParams, name, data,
                   headers: { 'content-type': 'application/octet-stream', 'content-length': data.length },
                 });
               }
             }
 
             // A retry can verify an immutable release, but only a draft can be repaired.
-            const { data: commit } = await repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
-            if (commit.sha !== context.sha) throw new Error(`${tag} moved during the build`);
-            const { data: current } = await repos.getRelease(target);
+            const { data: current } = await repos.getRelease(releaseParams);
             const matches = a => a.state === 'uploaded' && a.size > 0 && a.digest === digests.get(a.name);
-            if (current.tag_name !== tag) throw new Error(`Release tag changed from ${tag}`);
+            await verifyReleaseCommit(current);
             if (current.assets.length !== files.length || !current.assets.every(matches)) {
               throw new Error(`${current.draft ? 'Draft' : 'Published'} release ${tag} has missing or mismatched assets`);
             }
             if (!current.draft) return core.info(`Verified published assets for ${tag}`);
 
             const stableServer = r => !r.prerelease && /^wit-lsp-v\d+\.\d+\.\d+$/.test(r.tag_name);
+            const releases = stableServer(current)
+              ? await github.paginate(repos.listReleases, { ...context.repo, per_page: 100 }) : [];
             const latest = stableServer(current) && !releases.some(r =>
               !r.draft && stableServer(r) && r.tag_name.localeCompare(tag, 'en', { numeric: true }) >= 0);
-            await repos.updateRelease({ ...target, draft: false, make_latest: String(latest) });
+            await repos.updateRelease({ ...releaseParams, draft: false, make_latest: String(latest) });
 
-  build-vscode-plugin:
-    name: Package the VS Code plugin (${{ matrix.target }})
-    if: >-
-      github.repository_owner == 'kjanat' && !github.event.deleted &&
-      startsWith(github.ref, 'refs/tags/vscode-plugin-v')
+  build-vsix:
+    name: Package the VS Code plugin (${{ matrix.platform.vsix_target }})
+    needs: release
+    if: needs.release.outputs.vscode_release != ''
     outputs:
-      count: ${{ strategy.job-total }}
-      github: ${{ env.PUBLISH_GITHUB_RELEASES != 'false' }}
-      marketplace: ${{ env.PUBLISH_VSCODE_MARKETPLACE == 'true' }}
-      open-vsx: ${{ env.PUBLISH_OPEN_VSX == 'true' }}
-    runs-on: ${{ matrix.runner }}
+      expected_asset_count: ${{ strategy.job-total }}
+    runs-on: ${{ matrix.platform.runner }}
     cache-mode: write-only
     strategy:
       matrix:
-        include:
-          - runner: ubuntu-latest
-            target: linux-x64
-            rust: x86_64-unknown-linux-gnu
-          - runner: macos-latest
-            target: darwin-x64
-            rust: x86_64-apple-darwin
-          - runner: macos-latest
-            target: darwin-arm64
-            rust: aarch64-apple-darwin
-          - runner: windows-latest
-            target: win32-x64
-            rust: x86_64-pc-windows-msvc
+        platform: *platforms
     env:
-      ${{ insert }}: ${{ matrix }}
-      CARGO_BUILD_TARGET: ${{ matrix.rust }}
+      ${{ insert }}: ${{ matrix.platform }}
+      CARGO_BUILD_TARGET: ${{ matrix.platform.rust_target }}
     defaults:
       run:
         working-directory: plugins/vscode
         shell: bash
     steps:
       - uses: actions/checkout@v7
-        with: { persist-credentials: false }
+        if: &buildVsix "!contains(fromJSON(needs.release.outputs.artifact_names), format('vsix-{0}', env.vsix_target))"
+        with: { ref: "${{ fromJSON(needs.release.outputs.vscode_release).sha }}", persist-credentials: false }
       - run: rustup install --no-self-update
-      - run: rustup target add '${{ env.rust }}'
+        if: *buildVsix
+      - run: rustup target add '${{ env.rust_target }}'
+        if: *buildVsix
       - name: Rust Cache
+        if: *buildVsix
         uses: Swatinem/rust-cache@v2
-        with: { key: "${{ env.rust }}" }
+        with: { key: "${{ env.rust_target }}" }
       - name: Setup Node
+        if: *buildVsix
         uses: actions/setup-node@v7
         with:
           node-version: latest
           cache: npm
           cache-dependency-path: plugins/vscode/package-lock.json
       - name: Install JavaScript Dependencies
+        if: *buildVsix
         run: npm ci
       - name: Package
-        run: npx --yes '@vscode/vsce@${{ env.VSCE_VERSION }}' package --no-update-package-json --target='${{ env.target }}'
+        if: *buildVsix
+        run: npx --yes '@vscode/vsce@${{ env.VSCE_VERSION }}' package --no-update-package-json --target='${{ env.vsix_target }}'
       - uses: actions/upload-artifact@v7
+        if: *buildVsix
         with:
-          name: vsix-${{ matrix.target }}
+          name: vsix-${{ env.vsix_target }}
           path: plugins/vscode/*.vsix
           if-no-files-found: error
 
-  upload-vscode-artifacts:
-    name: Publish ${{ github.ref_name }} on GitHub
-    needs: build-vscode-plugin
-    if: needs.build-vscode-plugin.outputs.github == 'true'
+  publish-vsix-github:
+    name: Publish ${{ fromJSON(needs.release.outputs.vscode_release).tag }} on GitHub
+    needs: [release, build-vsix]
+    env: &vsixRelease
+      release: ${{ needs.release.outputs.vscode_release }}
+      expected_asset_count: ${{ needs.build-vsix.outputs.expected_asset_count }}
+    if: needs.release.outputs.publish_github_releases == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -354,20 +503,18 @@ jobs:
       - &verifyVsix
         name: Check packaged extensions against the tag
         uses: actions/github-script@v9
-        env:
-          count: ${{ needs.build-vscode-plugin.outputs.count }}
         with:
           script: |
-            const tag = process.env.GITHUB_REF_NAME;
+            const { tag, sha } = JSON.parse(process.env.release);
             const { repos } = github.rest;
             const { data: source } = await repos.getContent({
-              ...context.repo, path: 'plugins/vscode/package.json', ref: context.sha,
+              ...context.repo, path: 'plugins/vscode/package.json', ref: sha,
             });
             const expected = JSON.parse(Buffer.from(source.content, 'base64'));
             if (`vscode-plugin-v${expected.version}` !== tag) throw new Error(`Extension version does not match ${tag}`);
             const globber = await glob.create('packages/*.vsix');
             const files = await globber.glob();
-            if (!files.length || files.length !== Number(process.env.count)) throw new Error(`Incomplete VSIX set for ${tag}`);
+            if (!files.length || files.length !== Number(process.env.expected_asset_count)) throw new Error(`Incomplete VSIX set for ${tag}`);
             for (const file of files) {
               const { stdout } = await exec.getExecOutput('unzip', ['-p', file, 'extension/package.json'], { silent: true });
               const pkg = JSON.parse(stdout);
@@ -375,18 +522,16 @@ jobs:
                 throw new Error(`${file} does not match plugins/vscode/package.json at ${tag}`);
               }
             }
-            const { data } = await repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
-            if (data.sha !== context.sha) throw new Error(`${tag} moved during the build`);
       - uses: actions/github-script@v9
         env:
-          ASSET_GLOB: packages/*.vsix
-          ${{ insert }}: ${{ needs.build-vscode-plugin.outputs }}
+          asset_glob: packages/*.vsix
         with: *uploadAssets
 
-  publish-vscode-plugin:
+  publish-to-vscode-marketplace:
     name: Publish to VS Code Marketplace
-    needs: build-vscode-plugin
-    if: needs.build-vscode-plugin.outputs.marketplace == 'true'
+    needs: [release, build-vsix]
+    env: *vsixRelease
+    if: needs.release.outputs.publish_vscode_marketplace == 'true'
     permissions:
       contents: read
       id-token: write
@@ -397,12 +542,23 @@ jobs:
         uses: actions/setup-node@v7
         with: { node-version: latest }
       - *verifyVsix
+      - &checkTag
+        name: Check the release tag before publishing
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { tag, sha } = JSON.parse(process.env.release);
+            const refs = await github.paginate(github.rest.git.listMatchingRefs, { ...context.repo, ref: `tags/${tag}` });
+            if (!refs.some(r => r.ref === `refs/tags/${tag}`)) return;
+            const { data } = await github.rest.repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
+            if (data.sha !== sha) throw new Error(`${tag} points to a different commit`);
       - run: npx -y '@vscode/vsce@${{ env.VSCE_VERSION }}' publish --oidc --skip-duplicate --packagePath packages/*.vsix
 
-  publish-open-vsx:
+  publish-to-open-vsx:
     name: Publish to Open VSX
-    needs: build-vscode-plugin
-    if: needs.build-vscode-plugin.outputs.open-vsx == 'true'
+    needs: [release, build-vsix]
+    env: *vsixRelease
+    if: needs.release.outputs.publish_open_vsx == 'true'
     permissions:
       contents: read
       id-token: write
@@ -411,4 +567,5 @@ jobs:
       - *downloadVsix
       - *setupNode
       - *verifyVsix
+      - *checkTag
       - run: npx -y 'ovsx@${{ env.OVSX_VERSION }}' publish --trusted-publishing --skip-duplicate --packagePath packages/*.vsix
