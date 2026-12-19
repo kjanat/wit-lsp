@@ -83,16 +83,24 @@ with the extension installed.
 using [Conventional Commits][conv]. Merging the release PR creates GitHub
 releases for the changed components.
 
-Pushing a `wit-lsp-v*` tag builds the standalone server. A `wit-cli-v*` tag
-builds the CLI. Each tag produces four archives for Linux x86-64, macOS x86-64
-and arm64, and Windows x86-64. The matching GitHub release must
-exist when the upload job starts after all four builds pass. If you pushed
-the tag manually and the upload failed because the release was missing,
-create a GitHub release for the existing tag, then choose **Re-run failed jobs**
-in the Actions run. Retries keep published archives and upload missing ones.
+Release Please publishes source releases for `wit-compiler` and `wit-syntax`.
+It creates **drafts** and pushes tags for components that ship files.
 
-Only stable `wit-lsp` releases are promoted to latest by the upload job.
+| Tag | GitHub release assets |
+|---|---|
+| `wit-lsp-v*` | Standalone server archives |
+| `wit-cli-v*` | CLI archives |
+| `vscode-plugin-v*` | VSIX packages with the native server |
+
+Each tag builds for Linux x86-64, macOS x86-64 and arm64, and Windows x86-64.
+The workflow verifies all four uploads against GitHub's SHA-256 digests before
+publishing the draft. Only stable `wit-lsp` releases are marked **Latest**.
 Publishing to crates.io and the VS Code Marketplace remains disabled.
+
+If a build or upload fails, leave the release in draft and choose **Re-run
+failed jobs** on the tag workflow. Retries reuse identical uploads. Inspect
+any incomplete or mismatched assets on the draft before retrying. Once an
+immutable release is published, corrections require a new version.
 
 [conv]: https://www.conventionalcommits.org/en/v1.0.0/
 [fast-rust-builds]: https://matklad.github.io/2021/09/04/fast-rust-builds.html
