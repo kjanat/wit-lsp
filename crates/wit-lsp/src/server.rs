@@ -359,33 +359,30 @@ impl tower_lsp::LanguageServer for LanguageServer {
 
         // Each range refers to the result of the preceding change. Publish
         // the text and edited tree only after the entire batch is valid.
-        let mut batch = file.edit(db);
-        let changes = params
-            .content_changes
-            .into_iter()
-            .skip(replacement.unwrap_or(0));
-        for (index, change) in changes.enumerate() {
-            let TextDocumentContentChangeEvent { range, text, .. } = change;
-            let Some(range) = range else {
-                batch.replace_all(text);
-                continue;
-            };
-            let positions = if index == 0 {
-                utils::Positions::new(db, file)
-            } else {
-                utils::Positions::for_text(batch.text())
-            };
-            let Ok(bytes) = positions.to_range(range) else {
-                tracing::warn!(
-                    path,
-                    ?range,
-                    "Invalid document change, waiting for full text"
-                );
-                return;
-            };
-            batch.replace_range(bytes, &text);
+        {
+            let mut batch = file.edit(db);
+            let changes = params
+                .content_changes
+                .into_iter()
+                .skip(replacement.unwrap_or(0));
+            for change in changes {
+                let TextDocumentContentChangeEvent { range, text, .. } = change;
+                let Some(range) = range else {
+                    batch.replace_all(text);
+                    continue;
+                };
+                let Ok(bytes) = utils::Positions::for_edit(&batch).byte_range(range) else {
+                    tracing::warn!(
+                        path,
+                        ?range,
+                        "Invalid document change, waiting for full text"
+                    );
+                    return;
+                };
+                batch.replace_range(bytes, &text);
+            }
+            batch.commit();
         }
-        batch.commit(db);
         state.open.get_mut(path).unwrap().synchronized = true;
         drop(state);
         self.refresh_analysis().await;
@@ -607,6 +604,9 @@ impl tower_lsp::LanguageServer for LanguageServer {
         params: TextDocumentPositionParams,
     ) -> Result<Option<PrepareRenameResponse>, Error> {
         let snap = self.snapshot().await;
+        if !snap.can_rename() {
+            return Ok(None);
+        }
         let db = snap.wit_db();
         let Some(file) = snap
             .ws
@@ -622,23 +622,23 @@ impl tower_lsp::LanguageServer for LanguageServer {
     async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>, Error> {
         let result = {
             let snap = self.snapshot().await;
-            let db = snap.wit_db();
-            let position = params.text_document_position;
-            let file = snap
-                .ws
-                .lookup_by_path(db, position.text_document.uri.as_str())
-                .ok_or_else(|| Error::invalid_params("The document is not in the workspace"))?;
-            let point = utils::Positions::new(db, file).to_point(position.position)?;
-            crate::ops::rename(
-                db,
-                snap.ws,
-                file,
-                point,
-                &params.new_name,
-                &snap.open,
-                snap.versioned_edits,
-            )
-            .map(Some)
+            if !snap.can_rename() {
+                Err(Error::invalid_params(
+                    "Save or reopen the out-of-sync document before renaming",
+                ))
+            } else {
+                let db = snap.wit_db();
+                let position = params.text_document_position;
+                let file = snap
+                    .ws
+                    .lookup_by_path(db, position.text_document.uri.as_str())
+                    .ok_or_else(|| Error::invalid_params("The document is not in the workspace"))?;
+                let point = utils::Positions::new(db, file).to_point(position.position)?;
+                crate::ops::rename(db, snap.ws, file, point, &params.new_name).map(|mut edit| {
+                    snap.attach_versions(&mut edit);
+                    Some(edit)
+                })
+            }
         };
         if let Err(error) = &result {
             let message = format!("Rename failed: {}", error.message);
@@ -753,8 +753,14 @@ impl tower_lsp::LanguageServer for LanguageServer {
         {
             return Ok(None);
         }
-        let actions = crate::code_actions::resolve(snap.db(), snap.ws, params);
-
+        let mut actions = crate::code_actions::resolve(snap.db(), snap.ws, params);
+        for action in actions.iter_mut().flatten() {
+            if let tower_lsp::lsp_types::CodeActionOrCommand::CodeAction(action) = action
+                && let Some(edit) = &mut action.edit
+            {
+                snap.attach_versions(edit);
+            }
+        }
         Ok(actions)
     }
 }
@@ -832,7 +838,7 @@ impl State {
             .filter(|path| !self.open.contains_key(path) && !files.contains_key(path))
             .collect();
         for path in obsolete {
-            ws.remove(self.wit_db(), &path);
+            self.discard_file(&path);
         }
         for (path, text) in files {
             self.apply_disk(&path, Some(text));
@@ -868,7 +874,19 @@ impl State {
                     ws.update(self.wit_db(), path, text);
                 }
             }
-            None => ws.remove(self.wit_db(), path),
+            None => self.discard_file(path),
+        }
+    }
+
+    fn discard_file(&mut self, path: &str) {
+        let ws = self.ws;
+        let db = self.wit_db();
+        if let Some(file) = ws.lookup_by_path(db, path) {
+            // The server owns this input. Removing it from the workspace alone
+            // leaves both its text and its last memoized AST alive in Salsa.
+            file.set_contents(db).to("".into());
+            wit_compiler::queries::parse(db, file);
+            ws.remove(db, path);
         }
     }
 
@@ -936,11 +954,67 @@ struct Snapshot {
 }
 
 impl Snapshot {
+    /// Use the same snapshot for computing ranges and checking their versions.
+    fn attach_versions(&self, edit: &mut WorkspaceEdit) {
+        use tower_lsp::lsp_types::{
+            DocumentChanges, OneOf, OptionalVersionedTextDocumentIdentifier, TextDocumentEdit,
+        };
+
+        if !self.versioned_edits || edit.document_changes.is_some() {
+            return;
+        }
+        let Some(changes) = edit.changes.take() else {
+            return;
+        };
+        let mut documents: Vec<_> = changes
+            .into_iter()
+            .map(|(uri, edits)| {
+                let version = self.open.get(uri.as_str()).map(|doc| doc.version);
+                TextDocumentEdit {
+                    text_document: OptionalVersionedTextDocumentIdentifier { uri, version },
+                    edits: edits.into_iter().map(OneOf::Left).collect(),
+                }
+            })
+            .collect();
+        documents.sort_by(|a, b| a.text_document.uri.cmp(&b.text_document.uri));
+        edit.document_changes = Some(DocumentChanges::Edits(documents));
+    }
+
+    // Even a file with no known references may have gained its first one
+    // in the edit we rejected. Check before resolving the cursor or bindings.
+    fn can_rename(&self) -> bool {
+        self.open.values().all(|doc| doc.synchronized)
+    }
+
     fn db(&self) -> &dyn crate::Db {
         &*self.db
     }
 
     fn wit_db(&self) -> &dyn wit_compiler::Db {
         self.db().as_wit()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn discarded_documents_release_their_source_text() {
+        let mut state = State::default();
+        for n in 0..16 {
+            let path = format!("untitled:{n}.wit");
+            let src: Arc<str> = format!("interface i{n} {{}}").into();
+            let original = Arc::downgrade(&src);
+            let ws = state.ws;
+            ws.update(state.wit_db(), &path, wit_compiler::Text::new(src));
+            let file = ws.lookup_by_path(&state.db, &path).unwrap();
+            wit_compiler::queries::parse(&state.db, file);
+            assert!(original.upgrade().is_some());
+            state.apply_disk(&path, None);
+            assert!(ws.lookup_by_path(&state.db, &path).is_none());
+            assert!(original.upgrade().is_none());
+        }
     }
 }

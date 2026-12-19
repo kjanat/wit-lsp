@@ -473,7 +473,7 @@ fn lower_constructor_result(ctx: Context<'_>, list: ast::ResultList<'_>) -> Opti
     if super::parsing::has_syntax_error(list.syntax()) {
         return None;
     }
-    let ty = list.iter_tys().next()?;
+    let ty = super::parsing::constructor_result_type(list)?;
     if let Some(result) = ty.result_opt() {
         return resolve_result(ctx, result);
     }
@@ -1053,6 +1053,39 @@ mod tests {
                 Some(hir::Type::UserDefinedType(reference))
                     if reference.kind == hir::ItemReferenceKind::TypeAlias(alias.index)
             ));
+        }
+    }
+
+    #[test]
+    fn constructor_without_success_payload_has_error_type_and_one_diagnostic() {
+        for ty in ["result<_, string>", "opened"] {
+            let db = Compiler::default();
+            let path = FilePath::new(&db, "constructor.wit".into());
+            let src = format!(
+                "interface i {{ resource r {{ constructor() -> {ty}; }} type opened = result<_, string>; }}"
+            );
+            let file = SourceFile::new(&db, path, src.into());
+            let ws = Workspace::new(&db, OrdMap::unit(path, file));
+            let pkg = crate::queries::workspace_packages(&db, ws)[0];
+            let lowered = lower_package(&db, ws, pkg);
+            let diagnostics = crate::diagnostics::check_all(&db, ws);
+            assert!(
+                matches!(
+                    diagnostics.as_slice(),
+                    [crate::diagnostics::Diagnostic::SyntaxError(_)]
+                ),
+                "{diagnostics:?}"
+            );
+            let items = &lowered.interfaces.values().next().unwrap().items;
+            let hir::InterfaceItem::Type(hir::TypeDefinition::Resource(resource)) = &items[0]
+            else {
+                panic!("expected resource");
+            };
+            assert_eq!(
+                resource.constructor.as_ref().unwrap().result.as_deref(),
+                Some(&hir::Type::Error),
+                "{ty}"
+            );
         }
     }
 

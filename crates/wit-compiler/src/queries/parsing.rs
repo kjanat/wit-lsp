@@ -1,11 +1,11 @@
-use std::sync::Mutex;
+use std::{cell::OnceCell, ops::Range, sync::Mutex};
 
 use crate::{
     Db, Text, Tree,
     access::{NodeKind, Pointer},
-    ast::{AstNode, ResourceMethod},
-    diagnostics::{Diagnostics, Location, SyntaxError},
-    queries::SourceFile,
+    ast::{self, AstNode, ResourceMethod},
+    diagnostics::{Diagnostics, Location, SyntaxError, UnsupportedNestedPackage},
+    queries::{LineNumbers, SourceFile, calculate_line_numbers},
 };
 
 // Key this hint by file identity only. Salsa invalidates parse() whenever
@@ -17,14 +17,27 @@ pub(crate) fn parse_cache(_db: &dyn Db, _file: SourceFile) -> Mutex<Option<(Text
 
 /// A private copy of the buffer and its raw tree. Dropping an invalid batch
 /// leaves both the stored text and the incremental parse cache untouched.
-pub struct SourceEdit {
+pub struct SourceEdit<'db> {
+    db: &'db mut dyn Db,
+    lines: OnceCell<LineNumbers>,
     file: SourceFile,
     text: String,
     tree: Option<Tree>,
 }
 
 impl SourceFile {
-    pub fn edit(self, db: &dyn Db) -> SourceEdit {
+    /// Hold exclusive write access until the batch commits or is dropped.
+    ///
+    /// ```compile_fail,E0499
+    /// use wit_compiler::{Db, queries::SourceFile};
+    /// fn overlapping(file: SourceFile, db: &mut dyn Db) {
+    ///     let first = file.edit(db);
+    ///     let second = file.edit(db);
+    ///     first.commit();
+    ///     second.commit();
+    /// }
+    /// ```
+    pub fn edit(self, db: &mut dyn Db) -> SourceEdit<'_> {
         let src = self.contents(db);
         let previous = parse_cache(db, self).lock().unwrap().clone();
         let tree = previous.map(|(old, mut tree)| {
@@ -37,22 +50,42 @@ impl SourceFile {
         SourceEdit {
             file: self,
             text: src.to_string(),
+            lines: OnceCell::from(calculate_line_numbers(db, self)),
+            db,
             tree,
         }
     }
 }
 
-impl SourceEdit {
+impl SourceEdit<'_> {
     pub fn text(&self) -> &str {
         &self.text
     }
 
-    /// The range is relative to the buffer after all preceding replacements.
-    pub fn replace_range(&mut self, range: tree_sitter::Range, replacement: &str) {
-        self.text
-            .replace_range(range.start_byte..range.end_byte, replacement);
+    pub fn line_numbers(&self) -> &LineNumbers {
+        self.lines.get_or_init(|| LineNumbers::for_str(&self.text))
+    }
+
+    /// Byte offsets refer to the current buffer after all preceding edits.
+    /// Both parser points come from that same buffer.
+    pub fn replace_range(&mut self, range: Range<usize>, replacement: &str) {
+        let old = &self.text[range.clone()];
+        let reindex = old.len() != replacement.len()
+            || old.contains(['\n', '\r'])
+            || replacement.contains(['\n', '\r']);
         if let Some(tree) = &mut self.tree {
-            tree.edit_range(range, replacement);
+            let lines = self.lines.get_or_init(|| LineNumbers::for_str(&self.text));
+            let edit = tree_sitter::Range {
+                start_byte: range.start,
+                end_byte: range.end,
+                start_point: lines.point(range.start).unwrap(),
+                end_point: lines.point(range.end).unwrap(),
+            };
+            tree.edit_range(edit, replacement);
+        }
+        self.text.replace_range(range, replacement);
+        if reindex {
+            self.lines.take();
         }
     }
 
@@ -63,9 +96,11 @@ impl SourceEdit {
             tree.edit_to(&self.text, &text);
         }
         self.text = text;
+        self.lines.take();
     }
 
-    pub fn commit(self, db: &mut dyn Db) {
+    pub fn commit(self) {
+        let db = self.db;
         let text = Text::from(self.text);
         self.file.set_contents(db).to(text.clone());
         // Publish the edited hint after the Salsa write, without holding the
@@ -93,6 +128,19 @@ pub fn parse(db: &dyn Db, file: SourceFile) -> Ast {
         emit_syntax_errors(db, &tree, file);
     }
 
+    if let Some(source) = ast::SourceFile::cast(root) {
+        for header in source
+            .iter_statements()
+            .filter_map(|s| s.nested_package_definition())
+            .filter_map(|pkg| pkg.iter_decl_heads().next())
+        {
+            let diag = UnsupportedNestedPackage {
+                location: Location::new(file.path(db), header.range()),
+            };
+            Diagnostics::push(db, diag.into());
+        }
+    }
+
     if src.contains("constructor") {
         check_constructor_results(db, &tree, file);
     }
@@ -115,9 +163,7 @@ fn check_constructor_results(db: &dyn Db, tree: &Tree, file: SourceFile) {
             // The general syntax diagnostic already covers this list.
             continue;
         }
-        if list.iter_tys().next().is_some_and(|ty| {
-            ty.id_opt().is_some() || ty.result_opt().is_some_and(|r| r.payloads().0.is_some())
-        }) {
+        if constructor_result_type(list).is_some() {
             continue;
         }
         let diag = SyntaxError {
@@ -126,6 +172,12 @@ fn check_constructor_results(db: &dyn Db, tree: &Tree, file: SourceFile) {
         };
         Diagnostics::push(db, diag.into());
     }
+}
+
+pub(super) fn constructor_result_type(list: ast::ResultList<'_>) -> Option<ast::Ty<'_>> {
+    list.iter_tys().next().filter(|ty| {
+        ty.id_opt().is_some() || ty.result_opt().is_some_and(|r| r.payloads().0.is_some())
+    })
 }
 
 pub(super) fn has_syntax_error(node: tree_sitter::Node<'_>) -> bool {
@@ -259,21 +311,9 @@ mod tests {
 
     #[test]
     fn distant_edits_reuse_intervening_records_even_across_notifications() {
-        use crate::queries::LineNumbers;
-
-        fn replace(batch: &mut SourceEdit, needle: &str, replacement: &str) {
-            let start_byte = batch.text().find(needle).unwrap();
-            let end_byte = start_byte + needle.len();
-            let lines = LineNumbers::for_text(batch.text().into());
-            batch.replace_range(
-                tree_sitter::Range {
-                    start_byte,
-                    end_byte,
-                    start_point: lines.point(start_byte).unwrap(),
-                    end_point: lines.point(end_byte).unwrap(),
-                },
-                replacement,
-            );
+        fn replace(batch: &mut SourceEdit<'_>, needle: &str, replacement: &str) {
+            let start = batch.text().find(needle).unwrap();
+            batch.replace_range(start..start + needle.len(), replacement);
         }
 
         let src = "interface i { record first { x: u32 } record middle { y: string } record last { z: bool } }";
@@ -282,14 +322,14 @@ mod tests {
             let path = FilePath::new(&db, "edits.wit".into());
             let file = SourceFile::new(&db, path, src.into());
             let before = parse(&db, file).tree(&db).clone();
-            let mut batch = file.edit(&db);
+            let mut batch = file.edit(&mut db);
             replace(&mut batch, "u32", "list<u32>\r\n");
             if separate_batches {
-                batch.commit(&mut db);
-                batch = file.edit(&db);
+                batch.commit();
+                batch = file.edit(&mut db);
             }
             replace(&mut batch, "bool", "u8");
-            batch.commit(&mut db);
+            batch.commit();
 
             let after = parse(&db, file).tree(&db);
             let expected = src.replace("u32", "list<u32>\r\n").replace("bool", "u8");
@@ -311,6 +351,47 @@ mod tests {
     }
 
     #[test]
+    fn incremental_error_recovery_matches_fresh_flags_and_diagnostics() {
+        let mut db = Compiler::default();
+        let path = FilePath::new(&db, "mixed.wit".into());
+        let file = SourceFile::new(&db, path, "interface i { type t = list<u32>; }".into());
+        parse(&db, file);
+        for (old, new) in [
+            ("list<u32>", "list<u32"),
+            ("type t", "\r\n/* 😀 */ type t"),
+            ("u32;", "u32>;"),
+            ("list<u32>", "???"),
+            ("???", "string"),
+        ] {
+            let mut batch = file.edit(&mut db);
+            let start = batch.text().find(old).unwrap();
+            batch.replace_range(start..start + old.len(), new);
+            batch.commit();
+            let fresh = SourceFile::new(&db, path, file.contents(&db).clone());
+            assert_eq!(parse(&db, file).tree(&db), parse(&db, fresh).tree(&db));
+            assert_eq!(
+                parse::accumulated::<Diagnostics>(&db, file),
+                parse::accumulated::<Diagnostics>(&db, fresh)
+            );
+        }
+    }
+
+    #[test]
+    fn removed_files_release_incremental_parse_hints() {
+        let mut db = Compiler::default();
+        let ws = crate::queries::Workspace::new(&db, im::OrdMap::new());
+        for i in 0..32 {
+            let path = format!("untitled:{i}.wit");
+            ws.update(&mut db, &path, "interface i {}");
+            let file = ws.lookup_by_path(&db, &path).unwrap();
+            parse(&db, file);
+            assert!(parse_cache(&db, file).lock().unwrap().is_some());
+            ws.remove(&mut db, &path);
+            assert!(parse_cache(&db, file).lock().unwrap().is_none());
+        }
+    }
+
+    #[test]
     fn ranged_edits_follow_unparsed_full_replacements() {
         let mut db = Compiler::default();
         let path = FilePath::new(&db, "mixed.wit".into());
@@ -318,15 +399,15 @@ mod tests {
         parse(&db, file);
         file.set_contents(&mut db)
             .to("// saved\r\ninterface i { type t = u32; }".into());
-        let mut batch = file.edit(&db);
+        let mut batch = file.edit(&mut db);
         batch.replace_all("// saved\r\ninterface i { type t = list<u32>; }".into());
         let range = Tree::parse(batch.text())
             .iter()
             .find(|n| n.kind() == "u32")
             .unwrap()
             .range();
-        batch.replace_range(range, "string");
-        batch.commit(&mut db);
+        batch.replace_range(range.start_byte..range.end_byte, "string");
+        batch.commit();
         let expected = "// saved\r\ninterface i { type t = list<string>; }";
         assert_eq!(file.contents(&db), expected);
         assert_eq!(parse(&db, file).tree(&db), &Tree::parse(expected));
@@ -353,6 +434,21 @@ mod tests {
             let fixed = SourceFile::new(&db, path, src.replace(';', ">;").into());
             assert!(parse::accumulated::<Diagnostics>(&db, fixed).is_empty());
         }
+    }
+
+    #[test]
+    fn nested_package_reports_unsupported_header_instead_of_silently_skipping_its_body() {
+        let db = Compiler::default();
+        let path = FilePath::new(&db, "nested.wit".into());
+        let src = "package a:b { interface i { type t = missing; } }";
+        let file = SourceFile::new(&db, path, src.into());
+        let ws = crate::queries::Workspace::new(&db, im::OrdMap::unit(path, file));
+        let diagnostics = crate::diagnostics::check_all(&db, ws);
+        let [Diagnostic::UnsupportedNestedPackage(error)] = diagnostics.as_slice() else {
+            panic!("{diagnostics:?}");
+        };
+        let range = error.location.range;
+        assert_eq!(&src[range.start_byte..range.end_byte], "package a:b");
     }
 
     #[test]

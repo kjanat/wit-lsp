@@ -69,6 +69,7 @@ pub enum Diagnostic {
     SyntaxError(SyntaxError),
     UnknownName(UnknownName),
     UnknownPackage(UnknownPackage),
+    UnsupportedNestedPackage(UnsupportedNestedPackage),
     Bug(Bug),
     MismatchedPackageDeclaration(MismatchedPackageDeclaration),
     MultiplePackageDocs(MultiplePackageDocs),
@@ -82,6 +83,7 @@ impl Diagnostic {
             | Diagnostic::SyntaxError(SyntaxError { location, .. })
             | Diagnostic::UnknownName(UnknownName { location, .. })
             | Diagnostic::UnknownPackage(UnknownPackage { location, .. })
+            | Diagnostic::UnsupportedNestedPackage(UnsupportedNestedPackage { location })
             | Diagnostic::MultipleConstructors(MultipleConstructors { location, .. })
             | Diagnostic::MismatchedPackageDeclaration(MismatchedPackageDeclaration {
                 location,
@@ -100,6 +102,7 @@ impl Diagnostic {
             Diagnostic::SyntaxError(diag) => diag.as_diagnostic(),
             Diagnostic::UnknownName(diag) => diag.as_diagnostic(),
             Diagnostic::UnknownPackage(diag) => diag.as_diagnostic(),
+            Diagnostic::UnsupportedNestedPackage(diag) => diag.as_diagnostic(),
             Diagnostic::Bug(diag) => diag.as_diagnostic(),
             Diagnostic::MismatchedPackageDeclaration(diag) => diag.as_diagnostic(),
             Diagnostic::MultiplePackageDocs(diag) => diag.as_diagnostic(),
@@ -240,6 +243,28 @@ impl IntoDiagnostic for UnknownPackage {
 impl From<UnknownPackage> for Diagnostic {
     fn from(value: UnknownPackage) -> Self {
         Diagnostic::UnknownPackage(value)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct UnsupportedNestedPackage {
+    pub location: Location,
+}
+
+impl IntoDiagnostic for UnsupportedNestedPackage {
+    const CODE: &'static str = "E008";
+    const MESSAGE: &'static str = "Nested packages are not supported";
+    const VERBOSE_DESCRIPTION: &'static str = include_str!("E008-unsupported-nested-package.md");
+    const SEVERITY: Severity = Severity::Error;
+
+    fn update_diag(&self, diag: Diag) -> Diag {
+        diag.with_labels(vec![self.location.label()])
+    }
+}
+
+impl From<UnsupportedNestedPackage> for Diagnostic {
+    fn from(value: UnsupportedNestedPackage) -> Self {
+        Diagnostic::UnsupportedNestedPackage(value)
     }
 }
 

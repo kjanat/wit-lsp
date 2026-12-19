@@ -480,3 +480,56 @@ async fn incremental_edits_on_cr_only_lines() {
     .await;
     assert_eq!(diagnostics(&mut server, uri).await, json!([]));
 }
+
+#[tokio::test]
+async fn extracted_alias_is_versioned_and_does_not_shadow_an_existing_type() {
+    let (mut server, _socket) = wit_lsp::service();
+    request(
+        &mut server,
+        "initialize",
+        json!({"capabilities":{"workspace":{"workspaceEdit":{"documentChanges":true}}}}),
+    )
+    .await;
+    notify(&mut server, "initialized", json!({})).await;
+    let uri = "file:///alias.wit";
+    let src = "interface i { type list-list-u32 = string; f: func(x: list<list<u32>>, y: list-list-u32); }";
+    open(&mut server, uri, src).await;
+    let pos = position(src, src.find("list<").unwrap() + 1);
+    let actions = request(&mut server,"textDocument/codeAction",json!({
+        "textDocument":{"uri":uri}, "range":{"start":pos, "end":pos}, "context":{"diagnostics":[]}
+    })).await;
+    let change = &actions[0]["edit"]["documentChanges"][0];
+    assert_eq!(change["textDocument"], json!({"uri":uri,"version":1}));
+    assert!(actions[0]["edit"].get("changes").is_none());
+    let mut edits = change["edits"].as_array().unwrap().clone();
+    edits.sort_by_key(|e| std::cmp::Reverse(e["range"]["start"]["character"].as_u64().unwrap()));
+    let mut edited = src.to_string();
+    for edit in edits {
+        let offset = |end: &str| edit["range"][end]["character"].as_u64().unwrap() as usize;
+        edited.replace_range(
+            offset("start")..offset("end"),
+            edit["newText"].as_str().unwrap(),
+        );
+    }
+    notify(
+        &mut server,
+        "textDocument/didChange",
+        json!({
+            "textDocument":{"uri":uri,"version":2}, "contentChanges":[{"text":edited}]
+        }),
+    )
+    .await;
+    assert_eq!(diagnostics(&mut server, uri).await, json!([]));
+    for (usage, declaration) in [
+        (
+            "x: list-list-u32-v2",
+            "type list-list-u32-v2 = list<list<u32>>;",
+        ),
+        ("y: list-list-u32", "type list-list-u32 = string;"),
+    ] {
+        let def = request(&mut server,"textDocument/definition",json!({
+            "textDocument":{"uri":uri}, "position":position(&edited,edited.find(usage).unwrap()+4)
+        })).await;
+        assert_eq!(def["range"], range(&edited, declaration));
+    }
+}

@@ -35,6 +35,13 @@
     "description": "# E007: Reference to unknown package\n\nThe package you are referring to isn't known by the compiler.\n"
   },
   {
+    "type_name": "wit_compiler::diagnostics::UnsupportedNestedPackage",
+    "message": "Nested packages are not supported",
+    "severity": "Error",
+    "error_code": "E008",
+    "description": "# E008: Nested packages are not supported\n\nThe compiler cannot resolve declarations inside a braced package. Move the\npackage into its own directory and use a standalone package declaration.\n"
+  },
+  {
     "type_name": "wit_compiler::diagnostics::Bug",
     "message": "You ran into a bug 🐛",
     "severity": "Bug",
