@@ -7,8 +7,8 @@
         "crates/wit-cli": {
             "component": "wit-cli"
         },
-        "crates/wit-language-server": {
-            "component": "wit-language-server"
+        "crates/wit-lsp": {
+            "component": "wit-lsp"
         },
         "crates/wit-syntax": {
             "component": "wit-syntax"

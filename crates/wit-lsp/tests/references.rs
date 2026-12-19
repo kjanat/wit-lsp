@@ -2,7 +2,7 @@ mod support;
 
 use serde_json::{Value, json};
 use support::*;
-use wit_language_server::LanguageServerService;
+use wit_lsp::LanguageServerService;
 
 struct Source {
     text: String,
@@ -65,7 +65,7 @@ async fn references(
 }
 
 async fn verify(fixtures: &[(&str, &str)]) {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     let caps = request(&mut server, "initialize", json!({"capabilities": {}})).await;
     assert_eq!(caps["capabilities"]["referencesProvider"], true);
     notify(&mut server, "initialized", json!({})).await;
@@ -184,7 +184,7 @@ async fn non_referencable_members_only_return_their_own_declaration() {
 
 #[tokio::test]
 async fn edits_invalidate_references_and_unresolved_names_do_not_match() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     initialize(&mut server).await;
     let uri = "file:///edited.wit";
     let source =

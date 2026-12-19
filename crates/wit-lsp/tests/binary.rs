@@ -37,6 +37,7 @@ fn starts_language_server_over_stdio() {
         assert_eq!(header, format!("Content-Length: {}", body.len()));
         let response: Value = serde_json::from_str(body).unwrap();
         assert_eq!(response["id"], 1);
+        assert_eq!(response["result"]["serverInfo"]["name"], "wit-lsp");
         assert!(response["result"]["capabilities"].is_object(), "{response}");
     }
 }
@@ -54,12 +55,12 @@ fn version_uses_the_executable_name() {
 #[test]
 fn log_filter_falls_back_only_when_no_directives_are_valid() {
     let cases: &[(std::ffi::OsString, bool)] = &[
-        ("wit_language_server=info".into(), true),
+        ("wit_lsp=info".into(), true),
         ("off,invalid=notalevel".into(), false),
         ("error".into(), false),
         ("invalid=notalevel".into(), true),
         ("".into(), true),
-        ("wit_language_server::transport=off".into(), false),
+        ("wit_lsp::transport=off".into(), false),
         #[cfg(unix)]
         (std::os::unix::ffi::OsStringExt::from_vec(vec![0xff]), true),
     ];

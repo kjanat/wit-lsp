@@ -6,7 +6,7 @@ use futures::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use support::*;
 use tower_lsp::{jsonrpc::Response, lsp_types::Url};
-use wit_language_server::LanguageServerService;
+use wit_lsp::LanguageServerService;
 
 struct Files(PathBuf);
 
@@ -116,7 +116,7 @@ async fn rename_includes_unopened_files_without_writing_them() {
     let files = Files::new();
     let dependency = files.write("deps/types/types.wit", TYPES);
     let consumer = files.write("app.wit", CONSUMER);
-    let (mut server, mut socket) = wit_language_server::service();
+    let (mut server, mut socket) = wit_lsp::service();
     request(
         &mut server,
         "initialize",
@@ -169,7 +169,7 @@ async fn rename_includes_unopened_files_without_writing_them() {
 async fn symbol_search_tracks_unopened_files_and_workspace_removal() {
     let files = Files::new();
     let uri = files.write("deps/types/types.wit", TYPES);
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     start(&mut server, json!([files.folder("")])).await;
     let params = json!({"query": "value"});
     let result = request(&mut server, "workspace/symbol", params.clone()).await;
@@ -223,7 +223,7 @@ async fn references_include_unopened_files_and_follow_disk_changes() {
     let files = Files::new();
     let dependency = files.write("deps/types/types.wit", TYPES);
     let consumer = files.write("app.wit", CONSUMER);
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     start(&mut server, json!([files.folder("")])).await;
     let params = json!({
         "textDocument": {"uri": dependency},
@@ -271,7 +271,7 @@ async fn discovers_unopened_dependencies_and_tracks_creation_changes_and_deletio
     let files = Files::new();
     let dependency = files.write("deps/types/types.wit", TYPES);
     let uri = files.write("app.wit", CONSUMER);
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     start(&mut server, json!([files.folder("")])).await;
     open(&mut server, &uri, CONSUMER).await;
     assert_eq!(diagnostics(&mut server, &uri).await, json!([]));
@@ -327,7 +327,7 @@ async fn open_buffers_win_over_disk_and_close_restores_saved_contents() {
     let files = Files::new();
     let dependency = files.write("deps/types.wit", TYPES);
     let uri = files.write("app.wit", CONSUMER);
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     start(&mut server, json!([files.folder("")])).await;
     open(&mut server, &uri, CONSUMER).await;
     open(&mut server, &dependency, TYPES).await;
@@ -383,7 +383,7 @@ async fn folders_can_be_added_removed_and_overlap_without_losing_open_buffers() 
     let files = Files::new();
     let dependency = files.write("deps/types.wit", TYPES);
     let uri = files.write("app/app.wit", CONSUMER);
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     start(&mut server, json!([files.folder("app")])).await;
     open(&mut server, &uri, CONSUMER).await;
     assert_eq!(
@@ -450,7 +450,7 @@ async fn excluded_directories_and_invalid_files_do_not_enter_the_workspace() {
     let non_wit = files.write("ignored.txt", source);
     let invalid = files.write("invalid.wit", "");
     fs::write(files.0.join("invalid.wit"), [0xff, 0xfe]).unwrap();
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     start(&mut server, json!([files.folder("")])).await;
     assert_ne!(hover(&mut server, &uri, source, "value").await, Value::Null);
     for uri in excluded.iter().chain([&non_wit, &invalid]) {
@@ -481,7 +481,7 @@ async fn root_uri_fallback_and_non_file_documents_work() {
         } else {
             files.0.to_str().unwrap().to_owned()
         };
-        let (mut server, _socket) = wit_language_server::service();
+        let (mut server, _socket) = wit_lsp::service();
         request(
             &mut server,
             "initialize",
@@ -515,7 +515,7 @@ async fn discovery_and_watcher_events_do_not_follow_symlinks() {
     symlink(&external.0, files.0.join("linked")).unwrap();
     symlink(external.0.join("types.wit"), files.0.join("linked.wit")).unwrap();
     symlink(&files.0, files.0.join("cycle")).unwrap();
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     start(&mut server, json!([files.folder("")])).await;
     for name in ["linked/types.wit", "linked.wit", "cycle/linked.wit"] {
         let uri = files.uri(name);
@@ -528,7 +528,7 @@ async fn discovery_and_watcher_events_do_not_follow_symlinks() {
 async fn registers_watcher_and_refreshes_diagnostics_when_supported() {
     let files = Files::new();
     let dependency = files.write("types.wit", TYPES);
-    let (mut server, mut socket) = wit_language_server::service();
+    let (mut server, mut socket) = wit_lsp::service();
     request(
         &mut server,
         "initialize",
@@ -586,7 +586,7 @@ async fn save_and_directory_notifications_preserve_buffer_ownership() {
     let files = Files::new();
     let dependency = files.write("deps/types.wit", TYPES);
     let uri = files.write("app.wit", CONSUMER);
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     start(&mut server, json!([files.folder("")])).await;
     open(&mut server, &dependency, TYPES).await;
     let saved = TYPES.replace("u32", "bool");
@@ -639,7 +639,7 @@ async fn multiple_roots_and_an_explicit_build_directory_are_discovered() {
     let source = "interface i { type value = u32; }";
     let first = files.write("first/types.wit", source);
     let second = files.write("target/types.wit", source);
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     start(
         &mut server,
         json!([files.folder("first"), files.folder("target"),
@@ -656,7 +656,7 @@ async fn rejected_watcher_registration_keeps_initial_discovery_usable() {
     let files = Files::new();
     let source = "interface i { type value = u32; }";
     let uri = files.write("types.wit", source);
-    let (mut server, mut socket) = wit_language_server::service();
+    let (mut server, mut socket) = wit_lsp::service();
     request(
         &mut server,
         "initialize",

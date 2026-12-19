@@ -11,7 +11,7 @@ use crate::utils;
 static ACTIONS_DIR: Lazy<PathBuf> = Lazy::new(|| {
     utils::project_root()
         .join("crates")
-        .join("wit-language-server")
+        .join("wit-lsp")
         .join("src")
         .join("code_actions")
 });

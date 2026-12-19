@@ -87,7 +87,7 @@ async function lspCargoToml(
                 return path.resolve(
                     dir,
                     "crates",
-                    "wit-language-server",
+                    "wit-lsp",
                     "Cargo.toml",
                 );
             } catch {

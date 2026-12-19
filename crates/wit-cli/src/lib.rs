@@ -9,7 +9,7 @@ use build_info::VersionControl;
 use clap::{Parser, ValueEnum};
 use color_eyre::eyre::Report;
 
-use wit_language_server::ServerArgs;
+use wit_lsp::ServerArgs;
 
 use crate::parse::Parse;
 

@@ -6,7 +6,7 @@ use support::*;
 #[tokio::test]
 async fn unicode_navigation_completion_diagnostics_and_selections() {
     for newline in ["\n", "\r\n"] {
-        let (mut server, _socket) = wit_language_server::service();
+        let (mut server, _socket) = wit_lsp::service();
         initialize(&mut server).await;
         let source_uri = "file:///types.wit";
         let consumer_uri = "file:///consumer.wit";
@@ -70,7 +70,7 @@ async fn unicode_navigation_completion_diagnostics_and_selections() {
 
 #[tokio::test]
 async fn unicode_code_action_edits_use_utf16_ranges() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     initialize(&mut server).await;
     let uri = "file:///edits.wit";
     let src = "interface example {\r\n/* é😀 */ f: func(x: list<list<u32>>);\r\n}";
@@ -112,7 +112,7 @@ async fn unicode_code_action_edits_use_utf16_ranges() {
 
 #[tokio::test]
 async fn invalid_positions_return_errors_without_breaking_the_server() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     initialize(&mut server).await;
     let uri = "file:///invalid.wit";
     let src = "/* 😀 */ interface example { type value = u32; }";
@@ -142,7 +142,7 @@ async fn invalid_positions_return_errors_without_breaking_the_server() {
 
 #[tokio::test]
 async fn related_diagnostics_and_folding_use_utf16_ranges() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     initialize(&mut server).await;
     let uri = "file:///related.wit";
     let src = "/* é😀 */ interface example { type same = u32; /* β😀 */ type same = string; }";
@@ -176,7 +176,7 @@ async fn related_diagnostics_and_folding_use_utf16_ranges() {
 
 #[tokio::test]
 async fn import_navigation_uses_shared_resolution_and_utf16_positions() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     initialize(&mut server).await;
     let source_uri = "file:///deps/types.wit";
     let consumer_uri = "file:///app/main.wit";
@@ -247,7 +247,7 @@ async fn import_navigation_uses_shared_resolution_and_utf16_positions() {
 #[tokio::test]
 async fn hover_resolves_imports_with_utf16_ranges_and_refreshes_after_edits() {
     for newline in ["\n", "\r\n"] {
-        let (mut server, _socket) = wit_language_server::service();
+        let (mut server, _socket) = wit_lsp::service();
         let result = request(
             &mut server,
             "initialize",
@@ -336,7 +336,7 @@ async fn hover_resolves_imports_with_utf16_ranges_and_refreshes_after_edits() {
 #[tokio::test]
 async fn hover_defaults_to_plain_text_and_handles_missing_targets() {
     for formats in [json!(null), json!(["plaintext", "markdown"])] {
-        let (mut server, _socket) = wit_language_server::service();
+        let (mut server, _socket) = wit_lsp::service();
         request(
             &mut server,
             "initialize",
@@ -388,7 +388,7 @@ async fn hover_defaults_to_plain_text_and_handles_missing_targets() {
 
 #[tokio::test]
 async fn ranged_changes_use_sequential_utf16_positions_and_commit_atomically() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     initialize(&mut server).await;
     let uri = "file:///edits.wit";
     let src = "interface i { /* é😀 */ type t = u32; }";
@@ -451,7 +451,7 @@ async fn ranged_changes_use_sequential_utf16_positions_and_commit_atomically() {
 
 #[tokio::test]
 async fn incremental_edits_on_cr_only_lines() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     initialize(&mut server).await;
     let uri = "file:///cr.wit";
     open(&mut server, uri, "interface i {\rtype t = u32;\r}").await;

@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use support::*;
 
 async fn verify(marked: &str) {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     let result = request(&mut server, "initialize", json!({"capabilities": {}})).await;
     assert_eq!(result["capabilities"]["documentHighlightProvider"], true);
     notify(&mut server, "initialized", json!({})).await;
@@ -88,7 +88,7 @@ async fn highlights_use_utf16_ranges_for_escaped_names() {
 
 #[tokio::test]
 async fn highlights_update_after_edits_and_ignore_unresolved_targets() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     initialize(&mut server).await;
     let uri = "file:///app.wit";
     let src = "interface i { type value = u32; type x = value; }";

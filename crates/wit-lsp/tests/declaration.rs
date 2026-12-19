@@ -6,7 +6,7 @@ use support::*;
 #[tokio::test]
 async fn declaration_preserves_aliases_while_definition_follows_them() {
     for newline in ["\n", "\r\n"] {
-        let (mut server, _socket) = wit_language_server::service();
+        let (mut server, _socket) = wit_lsp::service();
         let initialized = request(&mut server, "initialize", json!({"capabilities": {}})).await;
         assert_eq!(initialized["capabilities"]["declarationProvider"], true);
         notify(&mut server, "initialized", json!({})).await;
@@ -84,7 +84,7 @@ async fn declaration_preserves_aliases_while_definition_follows_them() {
 
 #[tokio::test]
 async fn declaration_handles_local_symbols_paths_and_missing_targets() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     initialize(&mut server).await;
     let uri = "file:///symbols.wit";
     let src = "interface types { record value { field: u32 } type alias = value; f: func(x: alias); }\nworld base { import log: func(); }\nworld app { include base with { log as logger }; }\ninterface broken { type value = missing; }";
@@ -125,7 +125,7 @@ async fn declaration_handles_local_symbols_paths_and_missing_targets() {
 
 #[tokio::test]
 async fn declaration_tracks_unsaved_alias_changes() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     initialize(&mut server).await;
     let uri = "file:///changing.wit";
     let src = "interface types { type value = u32; }\ninterface app { use types.{value as local}; type result-type = local; }";

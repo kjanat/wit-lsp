@@ -6,7 +6,7 @@ This project contains several releasable components,
 
 - `tree-sitter-wit` - the [Tree Sitter][tree-sitter] parser for [the WIT format][wit], [pinned to Bytecode Alliance upstream](https://github.com/bytecodealliance/tree-sitter-wit) in `Cargo.toml`
 - `crates/wit-compiler` - an incremental compiler for the WIT language
-- `crates/wit-language-server` - the [Language Server][ls] implementation and standalone `wit-lsp` executable
+- `crates/wit-lsp` - the [Language Server][ls] implementation and standalone `wit-lsp` executable
 - `crates/wit-cli` - the `wit-cli` tool with `parse` and `language-server` subcommands
 - `plugins/vscode` - an extension for VS Code which uses the language server
 
@@ -25,9 +25,10 @@ Configure your editor to run `target/release/wit-lsp --stdio`. Unset `LISTEN`,
 `CONNECT`, and `STDIO` in the server process so inherited transport settings
 cannot conflict with the editor. Rebuild and restart the server after changes.
 
-If you filter transport logs with `RUST_LOG`, change the target from
-`wit_cli::language_server` to `wit_language_server::transport` for both binaries.
-For example, `RUST_LOG=info,wit_language_server::transport=off` keeps socket
+The server crate is now `wit-lsp`. Update Rust imports and `RUST_LOG` targets
+from `wit_language_server` to `wit_lsp`. For transport logs, replace
+`wit_cli::language_server` with `wit_lsp::transport` for both binaries.
+For example, `RUST_LOG=info,wit_lsp::transport=off` keeps socket
 addresses out of the transport logs.
 
 Before submitting a change, run:

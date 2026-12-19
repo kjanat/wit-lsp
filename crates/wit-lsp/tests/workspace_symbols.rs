@@ -2,7 +2,7 @@ mod support;
 
 use serde_json::{Value, json};
 use support::*;
-use wit_language_server::LanguageServerService;
+use wit_lsp::LanguageServerService;
 
 async fn search(server: &mut impl LanguageServerService, query: &str) -> Value {
     request(server, "workspace/symbol", json!({"query": query})).await
@@ -10,7 +10,7 @@ async fn search(server: &mut impl LanguageServerService, query: &str) -> Value {
 
 #[tokio::test]
 async fn searches_all_files_with_stable_locations_and_owners() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     let caps = request(
         &mut server,
         "initialize",
@@ -68,7 +68,7 @@ async fn workspace_symbol_kinds_use_workspace_capabilities() {
             13,
         ),
     ] {
-        let (mut server, _socket) = wit_language_server::service();
+        let (mut server, _socket) = wit_lsp::service();
         request(
             &mut server,
             "initialize",
@@ -91,7 +91,7 @@ async fn workspace_symbol_kinds_use_workspace_capabilities() {
 #[tokio::test]
 async fn unicode_ranges_and_escaped_names_follow_open_buffer_edits() {
     for newline in ["\n", "\r\n"] {
-        let (mut server, _socket) = wit_language_server::service();
+        let (mut server, _socket) = wit_lsp::service();
         initialize(&mut server).await;
         let uri = "file:///unicode.wit";
         let source = format!("interface types {{{newline}/* é😀 */ type %type = u32;{newline}}}");

@@ -16,7 +16,7 @@ excludes = [
   "Cargo.lock",
   "crates/wit-compiler/src/diagnostics/all.rs",
   "crates/wit-compiler/src/diagnostics/diagnostics.json",
-  "crates/wit-language-server/src/code_actions/all.rs",
+  "crates/wit-lsp/src/code_actions/all.rs",
   "public/**",
 ]
 

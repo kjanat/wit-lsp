@@ -4,7 +4,7 @@ use futures::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use support::*;
 use tower_lsp::jsonrpc::Response;
-use wit_language_server::LanguageServerService;
+use wit_lsp::LanguageServerService;
 
 async fn start(server: &mut impl LanguageServerService, capabilities: Value) -> Value {
     let result = request(server, "initialize", json!({"capabilities": capabilities})).await;
@@ -66,7 +66,7 @@ async fn tokens(
 #[tokio::test]
 async fn classifies_declarations_and_references_with_unicode_positions() {
     for newline in ["\n", "\r\n"] {
-        let (mut server, _socket) = wit_language_server::service();
+        let (mut server, _socket) = wit_lsp::service();
         let legend = start(&mut server, json!({})).await;
         let src = "interface api {\n /* é😀 */ record point { x: u32 }\n type points = list<point>;\n enum color { red }\n flags mode { read }\n variant result-type { ok(point), err }\n resource %type { constructor(); read: func(arg: point); make: static func() -> own<%type>; }\n f: func(p: point) -> points;\n}\nworld app { import run: func(); import nested: interface { type local = bool; f: func(v: local); } }".replace('\n', newline);
         let uri = "file:///kinds.wit";
@@ -111,7 +111,7 @@ async fn classifies_declarations_and_references_with_unicode_positions() {
 
 #[tokio::test]
 async fn imported_aliases_follow_dependency_kinds_and_buffer_changes() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     let legend = start(&mut server, json!({})).await;
     let dep_uri = "file:///deps/types.wit";
     let app_uri = "file:///app.wit";
@@ -158,7 +158,7 @@ async fn imported_aliases_follow_dependency_kinds_and_buffer_changes() {
 
 #[tokio::test]
 async fn respects_client_legend_and_falls_back_to_generic_types() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     let legend = start(&mut server, json!({"textDocument": {"semanticTokens": {
         "requests": {"full": true}, "tokenTypes": ["function", "type"], "tokenModifiers": [], "formats": ["relative"]
     }}})).await;
@@ -181,7 +181,7 @@ async fn respects_client_legend_and_falls_back_to_generic_types() {
 
 #[tokio::test]
 async fn missing_and_incomplete_documents_are_safe() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     let legend = start(&mut server, json!({})).await;
     let uri = "file:///broken.wit";
     assert_eq!(
@@ -209,7 +209,7 @@ async fn missing_and_incomplete_documents_are_safe() {
 
 #[tokio::test]
 async fn refreshes_semantic_tokens_when_supported() {
-    let (mut server, mut socket) = wit_language_server::service();
+    let (mut server, mut socket) = wit_lsp::service();
     start(
         &mut server,
         json!({"workspace": {"semanticTokens": {"refreshSupport": true}}}),

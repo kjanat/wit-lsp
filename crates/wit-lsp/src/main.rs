@@ -2,7 +2,7 @@ use std::io::IsTerminal;
 
 use clap::Parser;
 use tracing_subscriber::EnvFilter;
-use wit_language_server::ServerArgs;
+use wit_lsp::ServerArgs;
 
 /// WIT language server. Uses stdin and stdout by default.
 #[derive(Parser)]
@@ -18,7 +18,7 @@ fn main() -> std::io::Result<()> {
     // ERROR directive. An empty filter means no user directives survived.
     let mut filter = EnvFilter::builder().from_env_lossy();
     if filter.to_string().is_empty() {
-        filter = EnvFilter::new("warn,wit_language_server=info,wit_compiler=info");
+        filter = EnvFilter::new("warn,wit_lsp=info,wit_compiler=info");
     }
     tracing_subscriber::fmt()
         .with_env_filter(filter)

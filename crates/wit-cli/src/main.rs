@@ -10,12 +10,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use wit_cli::Args;
 
-const RUST_LOG: &[&str] = &[
-    "warn",
-    "wit=info",
-    "wit_language_server=info",
-    "wit_compiler=info",
-];
+const RUST_LOG: &[&str] = &["warn", "wit=info", "wit_lsp=info", "wit_compiler=info"];
 
 fn main() -> color_eyre::Result<()> {
     initialize_logging()?;

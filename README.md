@@ -44,8 +44,8 @@ Prebuilt binaries are planned for [GitHub Releases](https://github.com/kjanat/wi
 For now, install either tool from source with Cargo.
 
 ```sh
-cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked wit-language-server --bin wit-lsp
-cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked wit-cli --bin wit-cli
+cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked wit-lsp
+cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked wit-cli
 ```
 
 ## Workspace files

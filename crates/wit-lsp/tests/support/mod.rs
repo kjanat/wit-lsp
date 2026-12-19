@@ -3,7 +3,7 @@
 use futures::future::poll_fn;
 use serde_json::{Value, json};
 use tower_lsp::jsonrpc::{Request, Response};
-use wit_language_server::LanguageServerService;
+use wit_lsp::LanguageServerService;
 
 pub async fn call(
     server: &mut impl LanguageServerService,

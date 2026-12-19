@@ -7,7 +7,7 @@ on:
   repository_dispatch:
 
 env:
-  DEFAULT_CRATE_NAME: wit_language_server
+  DEFAULT_CRATE_NAME: wit_lsp
   RUST_BACKTRACE: 1
 
 jobs:
@@ -125,7 +125,7 @@ jobs:
 
   upload-language-server-artifacts:
     name: Upload the Language Server binary (${{ matrix.target }})
-    if: startsWith(github.ref, 'refs/tags/wit-language-server-v') && github.repository_owner == 'kjanat'
+    if: startsWith(github.ref, 'refs/tags/wit-lsp-v') && github.repository_owner == 'kjanat'
     runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
@@ -157,7 +157,7 @@ jobs:
         env: &ghToken
           GH_TOKEN: ${{ needs.token.outputs.token }}
         run: rm -rf ./target/distrib/source.*;
-          gh release upload "${TAG_NAME}" target/distrib/wit-language-server*
+          gh release upload "${TAG_NAME}" target/distrib/wit-lsp*
       - name: Mark this as the latest release
         env: *ghToken
         run: gh release edit --latest "${TAG_NAME}"
