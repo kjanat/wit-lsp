@@ -9,8 +9,7 @@ export default defineConfig(({ env, watch }) => {
         format: "cjs",
         fixedExtension: false,
         platform: "node",
-        // VS Code 1.87, our minimum supported version, embeds Node 18.
-        target: "node18",
+        target: "node24",
         dts: { generator: "tsrs", typecheck: true },
         clean: !watch,
         copy: process.platform === "win32" ? "out/bin/wit-lsp.exe" : "out/bin/wit-lsp",
