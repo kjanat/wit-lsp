@@ -26,10 +26,11 @@ Configure your editor to run `target/release/wit-lsp --stdio`. Unset `LISTEN`,
 cannot conflict with the editor. Rebuild and restart the server after changes.
 
 The server crate is now `wit-lsp`. Update Rust imports and `RUST_LOG` targets
-from `wit_language_server` to `wit_lsp`. For transport logs, replace
-`wit_cli::language_server` with `wit_lsp::transport` for both binaries.
-For example, `RUST_LOG=info,wit_lsp::transport=off` keeps socket
-addresses out of the transport logs.
+from `wit_language_server` to `wit_lsp`. See [logging](README.md#logging) for
+workspace and transport filters shared by both binaries.
+
+On Windows, the workspace symlink test requires Developer Mode or permission
+to create symbolic links. It exercises file links, directory links and a cycle.
 
 Before submitting a change, run:
 
@@ -81,28 +82,15 @@ with the extension installed.
 
 ## Releasing
 
-This repository uses [Release Please][release-please] to automate a lot of the
-work around creating releases.
+[Release Please][release-please] updates the release PR on pushes to `master`
+using [Conventional Commits][conv]. Merging the release PR creates GitHub
+releases for the changed components.
 
-Every time a commit following the [Conventional Commit Style][conv] is merged
-into `main`, the [`release-please.yml`](.github/workflows/release-please.yml)
-workflow will run and update the "Release PR" to reflect the new changes.
-
-For commits that just fix bugs (i.e. the message starts with `"fix: "`), the
-associated crate will receive a changelog entry and a patch version bump.
-Similarly, adding a new feature (i.e. `"feat:"`) does a minor version bump and
-adding breaking changes (i.e. `"fix!:"` or `"feat!:"`) will result in a major
-version bump.
-
-When the release PR is merged, the updated changelog and bumped version number
-will be merged into the `main` branch, the `release-please.yml` workflow will
-automatically generate GitHub Releases, and CI will publish the package to NPM.
-
-TL;DR:
-
-1. Use [Conventional Commit Messages][conv] whenever you make a noteworthy change
-2. Merge the release PR when ready to release
-3. Let the automation do everything else
+Pushing a `wit-lsp-v*` tag builds the standalone server for Linux x86-64,
+macOS x86-64 and arm64, and Windows x86-64. After all four builds pass, the
+workflow attaches the archives to the matching GitHub release. Prereleases
+are never promoted to latest. Publishing to crates.io and the VS Code
+Marketplace remains disabled.
 
 [conv]: https://www.conventionalcommits.org/en/v1.0.0/
 [fast-rust-builds]: https://matklad.github.io/2021/09/04/fast-rust-builds.html

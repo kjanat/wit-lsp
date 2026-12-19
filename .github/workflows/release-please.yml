@@ -2,38 +2,36 @@ name: Release Please
 
 on:
   push:
-    branches: [main]
-    tags: ["*"]
+    branches: [master]
+    tags: ["wit-lsp-v*"]
   repository_dispatch:
 
+permissions:
+  contents: read
+
 env:
-  DEFAULT_CRATE_NAME: wit_lsp
   RUST_BACKTRACE: 1
 
 jobs:
-  token:
-    name: Acquire beepboop token
-    runs-on: ubuntu-slim
-    outputs:
-      token: ${{ steps.beepboop.outputs.token }}
+  release:
+    name: Create Release
+    if: github.repository_owner == 'kjanat' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
     steps:
+      - name: Install release-please
+        run: npm install --global release-please@17.13.0
       - uses: kjanat/beepboop/actions/token@v1
         id: beepboop
         with:
           permission-contents: write
           permission-pull-requests: write
-
-  release:
-    name: Create Release
-    needs: token
-    if: github.repository_owner == 'kjanat'
-    runs-on: ubuntu-latest
-    env: { REPOSITORY_URL: "${{ github.repositoryUrl }}" }
-    steps:
-      - name: Install release-please
-        run: npm install --global release-please@17.13.0
       - name: Update the Release PR
-        env: &token { GITHUB_TOKEN: "${{ needs.token.outputs.token }}" }
+        env: &token { GITHUB_TOKEN: "${{ steps.beepboop.outputs.token }}" }
         run: release-please release-pr
           --debug
           --repo-url="${REPOSITORY_URL}"
@@ -56,11 +54,8 @@ jobs:
     name: Publish to crates.io (if necessary)
     if: false
     runs-on: ubuntu-latest
-    needs:
-      - release
-      - token
+    needs: release
     concurrency: release-please-publish-crates-io
-    cache-mode: write-only
     steps:
       - uses: actions/checkout@v7
       - name: Setup Rust
@@ -79,7 +74,6 @@ jobs:
     if: false
     # startsWith(github.ref, 'refs/tags/vscode-plugin-v') && github.repository_owner == 'kjanat'
     runs-on: ${{ matrix.runner }}
-    needs: token
     strategy:
       matrix:
         include:
@@ -114,50 +108,81 @@ jobs:
       - name: Package
         run: npx @vscode/vsce package --no-update-package-json --target='${{ matrix.target }}'
       - name: Upload the vsix file to the GitHub Release
-        run: gh release upload "${TAG_NAME#refs/tags/}" ./*.vsix
+        run: gh release upload "$TAG_NAME" ./*.vsix
         env:
-          GITHUB_TOKEN: ${{ needs.token.outputs.token }}
-          TAG_NAME: ${{ github.ref }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
       - name: Publish
         run: npx @vscode/vsce publish --no-update-package-json --target='${{ matrix.target }}'
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
 
-  upload-language-server-artifacts:
-    name: Upload the Language Server binary (${{ matrix.target }})
-    if: startsWith(github.ref, 'refs/tags/wit-lsp-v') && github.repository_owner == 'kjanat'
+  build-language-server-artifacts:
+    name: Build wit-lsp (${{ matrix.target }})
+    if: github.repository_owner == 'kjanat' && startsWith(github.ref, 'refs/tags/wit-lsp-v')
     runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       matrix:
         include:
           - runner: ubuntu-latest
-            target: x86_64-unknown-linux
+            target: x86_64-unknown-linux-gnu
           - runner: macos-latest
             target: x86_64-apple-darwin
           - runner: macos-latest
             target: aarch64-apple-darwin
           - runner: windows-latest
             target: x86_64-pc-windows-msvc
+    env:
+      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Setup Rust
         uses: dsherret/rust-toolchain-file@v1
-      - name: Rust Cache
-        uses: Swatinem/rust-cache@v2
-      - name: Install cargo-dist
-        uses: taiki-e/install-action@v2
-        with: { tool: cargo-dist }
-      - name: Record the Tag Name
-        run: echo "TAG_NAME=${TAG_NAME#refs/tags/}" >>"${GITHUB_ENV}"
+      - run: rustup target add "$TARGET"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
       - name: Compile
-        run: cargo build --workspace --verbose --profile=dist
-      - name: Generate the Archive
-        run: cargo dist --verbose=info --target='${{ matrix.target }}' --tag='${{ env.TAG_NAME }}'
+        run: cargo build --locked --profile dist --package wit-lsp --bin wit-lsp --target "$TARGET"
+      - name: Package server and licenses
+        run: |
+          mkdir -p target/distrib
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -m zipfile -c "target/distrib/wit-lsp-$TARGET.zip" "target/$TARGET/dist/wit-lsp.exe" LICENSE_APACHE.md LICENSE_MIT.md
+          else
+            tar -czf "target/distrib/wit-lsp-$TARGET.tar.gz" LICENSE_APACHE.md LICENSE_MIT.md -C "target/$TARGET/dist" wit-lsp
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wit-lsp-${{ matrix.target }}
+          path: target/distrib/wit-lsp-${{ matrix.target }}.*
+          if-no-files-found: error
+
+  upload-language-server-artifacts:
+    name: Attach wit-lsp archives to the release
+    needs: build-language-server-artifacts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wit-lsp-*
+          merge-multiple: true
+          path: archives
       - name: Upload Release Artifacts
-        env: &ghToken
-          GH_TOKEN: ${{ needs.token.outputs.token }}
-        run: rm -rf ./target/distrib/source.*;
-          gh release upload "${TAG_NAME}" target/distrib/wit-lsp*
-      - name: Mark this as the latest release
-        env: *ghToken
-        run: gh release edit --latest "${TAG_NAME}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          gh release upload "$TAG_NAME" archives/wit-lsp-* --clobber
+          prerelease=$(gh release view "$TAG_NAME" --json isPrerelease --jq .isPrerelease)
+          if [[ "$prerelease" == false ]]; then
+            gh release edit "$TAG_NAME" --latest
+          fi

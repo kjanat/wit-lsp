@@ -48,6 +48,22 @@ cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked w
 cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked wit-cli
 ```
 
+In VS Code, clear `wit-language-server.server.path` to use the bundled server
+or set it to the path of `wit-lsp`. The extension adds `language-server` for
+existing `wit` and `wit-cli` overrides. Reload the window after changing the path.
+
+## Logging
+
+Both commands write logs to stderr. With `RUST_LOG` unset, they log warnings
+and server and compiler info. An empty value or one with no valid directives
+limits logging to errors. Valid directives still apply alongside invalid ones.
+
+When migrating, change `wit_language_server::workspace_files` to
+`wit_lsp::workspace_files` and `wit_cli::language_server` to `wit_lsp::transport`.
+To suppress workspace scan and read warnings that include local paths as well
+as transport logs that include socket addresses, use
+`RUST_LOG=warn,wit_lsp::workspace_files=off,wit_lsp::transport=off`.
+
 ## Workspace files
 
 The server discovers `.wit` files in workspace folders, including WIT dependency
