@@ -29,6 +29,30 @@ function missingAssets(assets, expected) {
     return remaining;
 }
 
+async function shouldMarkLatest(repos, repo, draft) {
+    const stableServer = /^wit-lsp-v(\d+)\.(\d+)\.(\d+)$/;
+    const candidate = stableServer.exec(draft.tag_name);
+    if (!candidate || draft.prerelease) return false;
+
+    let current;
+    try {
+        const { data } = await repos.getLatestRelease(repo);
+        current = stableServer.exec(data.tag_name);
+    } catch (error) {
+        if (error.status === 404) return true;
+        throw error;
+    }
+
+    // Leave an unrelated Latest marker alone. Compare major, minor and patch in order.
+    if (!current) return false;
+    for (let i = 1; i <= 3; i++) {
+        const next = BigInt(candidate[i]);
+        const previous = BigInt(current[i]);
+        if (next !== previous) return next > previous;
+    }
+    return false;
+}
+
 module.exports = async function publish({ github, context, core }, directory = 'archives') {
     const tag = context.ref.slice('refs/tags/'.length);
     if (!/^refs\/tags\/(wit-cli|wit-lsp|vscode-plugin)-v\d+\.\d+\.\d+([+-][\w.+-]+)?$/.test(context.ref)) {
@@ -74,8 +98,8 @@ module.exports = async function publish({ github, context, core }, directory = '
     if (!draft.draft || draft.tag_name !== tag || missingAssets(draft.assets, expected).size) {
         throw new Error(`Expected a complete draft for ${tag}`);
     }
+    const latest = await shouldMarkLatest(repos, context.repo, draft);
     const { data: commit } = await repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
     if (commit.sha !== context.sha) throw new Error(`${tag} moved during the build`);
-    const latest = /^wit-lsp-v\d+\.\d+\.\d+$/.test(tag) && !draft.prerelease;
     await repos.updateRelease({ ...target, draft: false, make_latest: String(latest) });
 };

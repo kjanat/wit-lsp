@@ -95,7 +95,7 @@ jobs:
       TARGET: ${{ matrix.target }}
       PLATFORM: ${{ matrix.platform }}
       VSCODE: ${{ startsWith(github.ref_name, 'vscode-plugin-v') }}
-      BINARY: ${{ startsWith(github.ref_name, 'wit-cli-v') && 'wit-cli' || 'wit-lsp' }}
+      BINARY: ${{ case(startsWith(github.ref, 'refs/tags/wit-cli-v'), 'wit-cli', 'wit-lsp') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -139,6 +139,10 @@ jobs:
   publish-assets:
     name: Verify assets and publish ${{ github.ref_name }}
     needs: build-assets
+    # Serialize the Latest check and publication across all server versions.
+    concurrency:
+      group: publish-${{ case(startsWith(github.ref, 'refs/tags/wit-lsp-v'), 'wit-lsp', github.ref_name) }}
+      queue: max
     runs-on: ubuntu-latest
     permissions:
       contents: write

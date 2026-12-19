@@ -6,10 +6,10 @@ const { join } = require('node:path');
 const { test } = require('node:test');
 const publish = require('./publish.cjs');
 
-async function fixture(t, component = 'wit-lsp') {
+async function fixture(t, component = 'wit-lsp', version = '0.2.1') {
     const dir = await mkdtemp(join(tmpdir(), 'wit-release-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
-    const tag = `${component}-v0.2.1`;
+    const tag = `${component}-v${version}`;
     const names = component === 'vscode-plugin'
         ? ['linux-x64', 'darwin-x64', 'darwin-arm64', 'win32-x64'].map(p => `${tag}-${p}.vsix`)
         : ['x86_64-unknown-linux-gnu.tar.gz', 'x86_64-apple-darwin.tar.gz',
@@ -20,6 +20,9 @@ async function fixture(t, component = 'wit-lsp') {
     const release = { id: 8, tag_name: tag, draft: true, assets: [] };
     const updates = [];
     const repos = {
+        async getLatestRelease() {
+            throw Object.assign(new Error('No Latest release'), { status: 404 });
+        },
         async getCommit() { return { data: { sha: 'abc' } }; },
         async getRelease() { return { data: structuredClone(release) }; },
         async uploadReleaseAsset({ name, data }) {
@@ -50,6 +53,36 @@ for (const component of ['wit-lsp', 'wit-cli', 'vscode-plugin']) {
         assert.deepEqual(updates, [String(component === 'wit-lsp')]);
     });
 }
+
+for (const [version, current, expected] of [
+    ['0.2.1', 'wit-lsp-v0.2.2', 'false'],
+    ['0.2.1', 'wit-lsp-v0.2.1', 'false'],
+    ['0.2.10', 'wit-lsp-v0.2.9', 'true'],
+    ['0.9.9', 'wit-lsp-v0.10.0', 'false'],
+    ['1.0.0', 'wit-lsp-v0.99.99', 'true'],
+    ['1.0.0', 'wit-cli-v0.1.0', 'false'],
+]) {
+    test(`wit-lsp-v${version} with Latest ${current} sets make_latest=${expected}`, async t => {
+        const { run, repos, updates } = await fixture(t, 'wit-lsp', version);
+        repos.getLatestRelease = async () => ({ data: { tag_name: current } });
+        await run();
+        assert.deepEqual(updates, [expected]);
+    });
+}
+
+test('a failed Latest lookup leaves a verified draft ready for retry', async t => {
+    const { run, repos, release, updates } = await fixture(t);
+    const noLatest = repos.getLatestRelease;
+    repos.getLatestRelease = async () => {
+        throw Object.assign(new Error('GitHub unavailable'), { status: 503 });
+    };
+    await assert.rejects(run, /GitHub unavailable/);
+    assert.ok(release.draft);
+    assert.equal(release.assets.length, 4);
+    repos.getLatestRelease = noLatest;
+    await run();
+    assert.deepEqual(updates, ['true']);
+});
 
 test('a prerelease never becomes latest', async t => {
     const { run, release, updates } = await fixture(t);

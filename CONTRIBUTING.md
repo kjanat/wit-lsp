@@ -94,7 +94,9 @@ It creates **drafts** and pushes tags for components that ship files.
 
 Each tag builds for Linux x86-64, macOS x86-64 and arm64, and Windows x86-64.
 The workflow verifies all four uploads against GitHub's SHA-256 digests before
-publishing the draft. Only stable `wit-lsp` releases are marked **Latest**.
+publishing the draft. Stable `wit-lsp` releases become **Latest** only if
+there is no current Latest release or they supersede the current server version.
+Server publication jobs run one at a time so retries cannot move Latest backward.
 Publishing to crates.io and the VS Code Marketplace remains disabled.
 
 If a build or upload fails, leave the release in draft and choose **Re-run
