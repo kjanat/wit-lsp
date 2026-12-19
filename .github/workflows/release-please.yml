@@ -13,6 +13,10 @@ env:
   ${{ insert }}: ${{ fromJSON(vars.RELEASE_SETTINGS || '{}') }}
   # renovate: datasource=npm depName=release-please
   RELEASE_PLEASE_VERSION: 17.13.1
+  # renovate: datasource=npm depName=@actions/artifact
+  ARTIFACT_VERSION: 6.3.1
+  # renovate: datasource=npm depName=yaml
+  YAML_VERSION: 2.9.1
   # renovate: datasource=npm depName=@vscode/vsce
   VSCE_VERSION: 4.1.1
   # renovate: datasource=npm depName=ovsx
@@ -46,59 +50,25 @@ jobs:
         with:
           pattern: release-*
           merge-multiple: true
-      - name: Install release-please
-        run: npm i --no-save '${{ format('release-please@{0}', env.RELEASE_PLEASE_VERSION) }}'
+      - name: Install release dependencies
+        run: >-
+          npm i --no-save
+          'release-please@${{ env.RELEASE_PLEASE_VERSION }}'
+          '@actions/artifact@${{ env.ARTIFACT_VERSION }}'
+          'yaml@${{ env.YAML_VERSION }}'
       - uses: kjanat/beepboop/actions/token@v1
         id: beepboop
         with:
           permission-contents: write
           permission-pull-requests: write
-      - name: Select releases owned by this push
-        id: inputs
-        if: github.event_name == 'push'
+      - name: Update the release PR or publish its merged versions
+        id: plan
         uses: actions/github-script@v9
-        env: &appToken
+        env:
           APP_TOKEN: ${{ steps.beepboop.outputs.token }}
         with:
           script: |
             const fs = require('node:fs');
-            if (fs.existsSync('release-inputs.json') || fs.existsSync('release-plan.json')) return;
-            const { GitHub, Manifest } = require('release-please');
-            const client = await GitHub.create({ ...context.repo, token: process.env.APP_TOKEN });
-            const manifest = await Manifest.fromManifest(client, 'master',
-              '.github/release-please/config.json', '.github/release-please/manifest.json');
-            const pending = await manifest.buildReleases();
-            const inputs = pending.filter(r => r.sha === context.sha).map(r => ({
-              tag: r.tag.toString(), sha: r.sha, version: r.tag.version.toString(),
-              component: manifest.repositoryConfig[r.path].component,
-            }));
-            if (new Set(inputs.map(r => r.component)).size !== inputs.length) {
-              throw new Error('Multiple versions of a component in one release merge');
-            }
-            if (!inputs.length) return;
-            fs.writeFileSync('release-inputs.json', JSON.stringify(inputs));
-            core.setOutput('save_inputs', true);
-      - name: Save expected tags before Release Please changes labels
-        if: steps.inputs.outputs.save_inputs == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: release-inputs
-          path: release-inputs.json
-          if-no-files-found: error
-      - name: Update the release PR or publish its merged versions
-        id: plan
-        uses: actions/github-script@v9
-        env: *appToken
-        with:
-          script: |
-            const fs = require('node:fs');
-            const platforms = [
-              { runner: 'ubuntu-latest', rust_target: 'x86_64-unknown-linux-gnu', vsix_target: 'linux-x64' },
-              { runner: 'macos-26-intel', rust_target: 'x86_64-apple-darwin', vsix_target: 'darwin-x64' },
-              { runner: 'macos-26', rust_target: 'aarch64-apple-darwin', vsix_target: 'darwin-arm64' },
-              { runner: 'windows-latest', rust_target: 'x86_64-pc-windows-msvc', vsix_target: 'win32-x64' },
-            ];
-            core.setOutput('platforms', platforms);
             const retry = Number(process.env.GITHUB_RUN_ATTEMPT) > 1;
             const artifacts = retry ? await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
               ...context.repo, run_id: context.runId, per_page: 100,
@@ -113,6 +83,14 @@ jobs:
               fs.writeFileSync(planFile, JSON.stringify(releasePlan));
               core.setOutput('save_plan', true);
             }
+            if (releasePlan.length) {
+              // Publishers validate downloads against the same YAML matrix as the builds.
+              const { data } = await github.rest.repos.getContent({
+                ...context.repo, path: '.github/workflows/release-please.yml', ref: context.sha,
+              });
+              const workflow = require('yaml').parse(Buffer.from(data.content, 'base64').toString());
+              core.setOutput('platforms', workflow.jobs['build-binaries'].strategy.matrix.platform);
+            }
             const crates = releasePlan.filter(r => r.component.startsWith('wit-'));
             core.setOutput('crate_releases', process.env.PUBLISH_CRATES_IO?.toLowerCase() === 'true'
               ? Object.fromEntries(crates.map(r => [r.component, r])) : {});
@@ -125,8 +103,24 @@ jobs:
               const manifest = await Manifest.fromManifest(client, 'master',
                 '.github/release-please/config.json', '.github/release-please/manifest.json',
                 { draft: process.env.PUBLISH_GITHUB_RELEASES?.toLowerCase() === 'false' });
-              const inputs = fs.existsSync('release-inputs.json') ? JSON.parse(fs.readFileSync('release-inputs.json')) : [];
               const pending = await manifest.buildReleases();
+              const owned = pending.filter(r => r.sha === context.sha && context.eventName === 'push');
+              const inputsFile = 'release-inputs.json';
+              let inputs = [];
+              if (fs.existsSync(inputsFile)) {
+                inputs = JSON.parse(fs.readFileSync(inputsFile));
+              } else if (owned.length) {
+                inputs = owned.map(r => ({
+                  tag: r.tag.toString(), sha: r.sha, version: r.tag.version.toString(),
+                  component: manifest.repositoryConfig[r.path].component,
+                }));
+                if (new Set(inputs.map(r => r.component)).size !== inputs.length) {
+                  throw new Error('Multiple versions of a component in one release merge');
+                }
+                const { default: artifact } = await import(`${process.cwd()}/node_modules/@actions/artifact/lib/artifact.js`);
+                fs.writeFileSync(inputsFile, JSON.stringify(inputs));
+                await artifact.uploadArtifact('release-inputs', [inputsFile], process.cwd());
+              }
               const existing = await github.paginate(github.rest.repos.listReleases, {
                 ...context.repo, per_page: 100,
                 headers: { authorization: `Bearer ${process.env.APP_TOKEN}` },
@@ -170,7 +164,6 @@ jobs:
               }
 
               // Freeze the candidates. createReleases normally scans live master again.
-              const owned = pending.filter(r => r.sha === context.sha);
               if (owned.length) {
                 const tags = new Set(owned.map(r => r.tag.toString()));
                 const missing = inputs.filter(r => !tags.has(r.tag));
@@ -332,7 +325,19 @@ jobs:
       fail-fast: false
       matrix:
         release: ${{ fromJSON(needs.release.outputs.binary_releases) }}
-        platform: &platforms ${{ fromJSON(needs.release.outputs.platforms) }}
+        platform: &platforms
+          - runner: ubuntu-latest
+            vsix_target: linux-x64
+            rust_target: x86_64-unknown-linux-gnu
+          - runner: macos-26-intel
+            vsix_target: darwin-x64
+            rust_target: x86_64-apple-darwin
+          - runner: macos-26
+            vsix_target: darwin-arm64
+            rust_target: aarch64-apple-darwin
+          - runner: windows-latest
+            vsix_target: win32-x64
+            rust_target: x86_64-pc-windows-msvc
     env:
       component: ${{ matrix.release.component }}
       ${{ insert }}: ${{ matrix.platform }}
