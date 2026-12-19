@@ -62,8 +62,9 @@ limits logging to errors. Valid directives still apply alongside invalid ones.
 To see the bound address when using `--listen`, enable
 `RUST_LOG=warn,wit_lsp::transport=debug`.
 
-When migrating, change `wit_language_server::workspace_files` to
-`wit_lsp::workspace_files` and `wit_cli::language_server` to `wit_lsp::transport`.
+Both commands accept the old `wit_language_server` and `wit_cli::language_server`
+log targets as aliases for `wit_lsp` and `wit_lsp::transport`, respectively.
+This includes module filters such as `wit_language_server::workspace_files`.
 To suppress workspace scan and read warnings that include local paths as well
 as transport logs that include socket addresses, use
 `RUST_LOG=warn,wit_lsp::workspace_files=off,wit_lsp::transport=off`.

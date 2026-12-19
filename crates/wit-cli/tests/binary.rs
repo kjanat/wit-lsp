@@ -25,6 +25,8 @@ fn language_server_respects_log_restrictions() {
         (Some("invalid=notalevel"), false),
         (Some("off,invalid=notalevel"), false),
         (Some("info,wit_lsp::transport=off"), false),
+        (Some("info,wit_cli::language_server=off"), false),
+        (Some("info,wit_language_server=off"), false),
         (Some("wit_lsp=info"), true),
     ] {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_wit-cli"));

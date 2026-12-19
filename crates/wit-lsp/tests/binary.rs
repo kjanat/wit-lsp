@@ -65,6 +65,8 @@ fn log_filter_only_uses_application_defaults_when_unset() {
         ("invalid=notalevel".into(), false),
         ("".into(), false),
         ("info,wit_lsp::transport=off".into(), false),
+        ("info,wit_cli::language_server=off".into(), false),
+        ("info,wit_language_server=off".into(), false),
         #[cfg(unix)]
         (std::os::unix::ffi::OsStringExt::from_vec(vec![0xff]), false),
     ];

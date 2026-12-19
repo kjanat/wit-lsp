@@ -26,11 +26,48 @@ pub use crate::transport::ServerArgs;
 pub fn log_filter() -> tracing_subscriber::EnvFilter {
     use tracing_subscriber::EnvFilter;
 
-    if std::env::var_os("RUST_LOG").is_some() {
-        EnvFilter::from_default_env()
-    } else {
-        EnvFilter::new("warn,wit_lsp=info,wit_compiler=info")
+    match std::env::var("RUST_LOG") {
+        Ok(value) => EnvFilter::new(log_directives(&value)),
+        Err(std::env::VarError::NotPresent) => {
+            EnvFilter::new("warn,wit_lsp=info,wit_compiler=info")
+        }
+        Err(std::env::VarError::NotUnicode(_)) => EnvFilter::new("error"),
     }
+}
+
+// Keep existing filters effective after moving the server and TCP transport.
+// Only rewrite target prefixes, never span names, field values or other crates.
+fn log_directives(value: &str) -> String {
+    use itertools::Itertools;
+
+    value
+        .split(',')
+        .map(|directive| {
+            for (old, new) in [
+                ("wit_language_server", "wit_lsp"),
+                ("wit_cli::language_server", "wit_lsp::transport"),
+            ] {
+                if let Some(rest) = directive.strip_prefix(old)
+                    && (rest.is_empty() || rest.starts_with("::") || rest.starts_with(['=', '[']))
+                {
+                    return format!("{new}{rest}");
+                }
+            }
+            directive.to_owned()
+        })
+        .join(",")
+}
+
+#[test]
+fn legacy_log_targets_only_change_at_module_boundaries() {
+    assert_eq!(
+        log_directives(
+            "warn,wit_language_server::workspace_files=off,wit_cli::language_server=off"
+        ),
+        "warn,wit_lsp::workspace_files=off,wit_lsp::transport=off"
+    );
+    let unrelated = "wit_language_server_tools=info,other[span{key=wit_language_server}]=debug";
+    assert_eq!(log_directives(unrelated), unrelated);
 }
 
 /// The changelog for this crate.
