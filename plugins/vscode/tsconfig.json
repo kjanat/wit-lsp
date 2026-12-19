@@ -1,6 +1,7 @@
 {
 	"compilerOptions": {
-		"module": "Node16",
+		"module": "Node20",
+		"types": ["node", "mocha", "vscode"],
 		"target": "ES2022",
 		"lib": [
 			"ES2022"
