@@ -12,7 +12,6 @@ export default defineConfig(({ env, watch }) => {
         target: "node24",
         dts: { generator: "tsrs", typecheck: true },
         clean: !watch,
-        copy: process.platform === "win32" ? "out/bin/wit-lsp.exe" : "out/bin/wit-lsp",
         minify: release,
         sourcemap: release ? "hidden" : true,
         // VS Code provides its own API. The VSIX excludes node_modules.
@@ -23,10 +22,11 @@ export default defineConfig(({ env, watch }) => {
             onlyImport: ["vscode"],
         },
         hooks: {
-            "build:prepare"() {
+            // tsdown cleans the output directory between build:prepare and build:before.
+            "build:before"({ options }) {
                 execFileSync(process.env.CARGO || "cargo", [
                     "install", "--locked", "--path", "../../crates/wit-lsp",
-                    "--root", "out", "--no-track", "--force",
+                    "--root", options.outDir, "--no-track", "--force",
                     ...(release ? [] : ["--debug"]),
                 ], { stdio: "inherit" });
             },

@@ -3,8 +3,8 @@
 out/**
 dist/**
 !dist/extension.js
-!dist/wit-lsp
-!dist/wit-lsp.exe
+!dist/bin/wit-lsp
+!dist/bin/wit-lsp.exe
 node_modules/**
 src/**
 .gitignore
