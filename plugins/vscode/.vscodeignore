@@ -9,7 +9,7 @@ node_modules/**
 src/**
 .gitignore
 .yarnrc
-webpack.config.js
+tsdown.config.mts
 vsc-extension-quickstart.md
 **/tsconfig.json
 **/.oxlintrc.json
