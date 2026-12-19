@@ -310,6 +310,7 @@ jobs:
             rust: x86_64-pc-windows-msvc
     env:
       ${{ insert }}: ${{ matrix }}
+      CARGO_BUILD_TARGET: ${{ matrix.rust }}
     defaults:
       run:
         working-directory: plugins/vscode
