@@ -4,6 +4,7 @@
 plugins  = [
   "npm:@dprint/json@0.28.3",
   "npm:dprint-plugin-yaml@0.6.0",
+  "npm:@dprint/markdown@0.31.1",
   "https://plugins.dprint.dev/kjanat/tombi-0.2.1.wasm",
 ]
 excludes = [
@@ -22,6 +23,7 @@ excludes = [
   "crates/wit-compiler/src/diagnostics/diagnostics.json",
   "crates/wit-lsp/src/code_actions/all.rs",
   "public/**",
+  "**/LICENSE*"
 ]
 
 [json]

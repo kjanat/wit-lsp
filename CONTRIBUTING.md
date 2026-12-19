@@ -16,9 +16,9 @@ It also contains a `crates/xtask` crate for running useful internal commands.
 
 Use the Rust toolchain pinned in `rust-toolchain.toml`.
 
-| Command | Release binary |
-| --- | --- |
-| `cargo build-ls` | `target/release/wit-lsp` |
+| Command           | Release binary           |
+| ----------------- | ------------------------ |
+| `cargo build-ls`  | `target/release/wit-lsp` |
 | `cargo build-cli` | `target/release/wit-cli` |
 
 Configure your editor to run `target/release/wit-lsp --stdio`. Unset `LISTEN`,
@@ -71,8 +71,8 @@ merged becomes a multi-hour chore.
 
 ## Testing the VS Code Extension
 
-You can test the VS Code extension is by using the *"Run Extension"* launch
-command found in the *"Run and Debug"* panel down the side.
+You can test the VS Code extension is by using the _"Run Extension"_ launch
+command found in the _"Run and Debug"_ panel down the side.
 
 This should automatically compile the extension and open a new VS Code window
 with the extension installed.
