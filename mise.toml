@@ -2,6 +2,8 @@
 "github:kjanat/kprint" = { version = "latest", auto_update = true }
 node                   = "26"
 npm                    = "12"
+"npm:@vscode/vsce"     = "4.1.1"
+"npm:ovsx"             = "1.5.0"
 tombi                  = { version = "latest", auto_update = true }
 
 [tasks]

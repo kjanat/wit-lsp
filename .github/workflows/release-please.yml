@@ -1,0 +1,269 @@
+name: Release
+
+on:
+  push:
+    branches: [master]
+  repository_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ${{ insert }}: ${{ fromJSON(vars.RELEASE_SETTINGS || '{}') }}
+
+jobs:
+  release:
+    if: github.repository_owner == 'kjanat' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-please
+      queue: max
+    permissions: &oidc
+      contents: read
+      id-token: write
+    outputs:
+      paths: ${{ steps.please.outputs.paths_released || '[]' }}
+      packages: ${{ steps.please.outputs.releases_created == 'true' && toJSON(steps.please.outputs) || '{}' }}
+      github_releases: ${{ env.PUBLISH_GITHUB_RELEASES != 'false' }}
+      crates_io: ${{ env.PUBLISH_CRATES_IO == 'true' }}
+      marketplace: ${{ env.PUBLISH_VSCODE_MARKETPLACE == 'true' }}
+      open_vsx: ${{ env.PUBLISH_OPEN_VSX == 'true' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: dorny/paths-filter@v4
+        if: github.event_name == 'push'
+        id: changed
+        with:
+          filters: |
+            manifest: ['.github/release-please/manifest.json']
+      - uses: kjanat/beepboop/actions/token@v1
+        id: app
+      - uses: googleapis/release-please-action@v5
+        id: please
+        with:
+          token: ${{ steps.app.outputs.token }}
+          config-file: .github/release-please/config.json
+          manifest-file: .github/release-please/manifest.json
+          skip-github-release: ${{ steps.changed.outputs.manifest != 'true' }}
+          skip-github-pull-request: ${{ steps.changed.outputs.manifest == 'true' }}
+
+  binaries:
+    needs: release
+    if: contains(fromJSON(needs.release.outputs.paths), 'crates/wit-cli') || contains(fromJSON(needs.release.outputs.paths), 'crates/wit-lsp')
+    strategy:
+      fail-fast: false
+      matrix:
+        path: ${{ fromJSON(needs.release.outputs.paths) }}
+        platform: &platforms
+          - runner: ubuntu-latest
+            rust_target: x86_64-unknown-linux-gnu
+            vsix_target: linux-x64
+          - runner: macos-26-intel
+            rust_target: x86_64-apple-darwin
+            vsix_target: darwin-x64
+          - runner: macos-26
+            rust_target: aarch64-apple-darwin
+            vsix_target: darwin-arm64
+          - runner: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            vsix_target: win32-x64
+        exclude:
+          - path: crates/wit-compiler
+          - path: crates/wit-syntax
+          - path: plugins/vscode
+    runs-on: ${{ matrix.platform.runner }}
+    cache-mode: write-only
+    env:
+      ${{ insert }}: ${{ matrix.platform }}
+      bin: ${{ case(matrix.path == 'crates/wit-cli', 'wit-cli', 'wit-lsp') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ fromJSON(needs.release.outputs.packages)[format('{0}--sha', matrix.path)] }}
+          persist-credentials: false
+      - &rust
+        run: rustup install --no-self-update
+      - &cache
+        uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/upload-rust-binary-action@v1
+        id: archive
+        with:
+          bin: ${{ env.bin }}
+          package: ${{ env.bin }}
+          target: ${{ env.rust_target }}
+          profile: dist
+          locked: true
+          include: LICENSE_APACHE.md,LICENSE_MIT.md
+          dry-run: true
+          dry-run-intended: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ fromJSON(needs.release.outputs.packages)[format('{0}--tag_name', matrix.path)] }}-${{ env.rust_target }}
+          path: ${{ steps.archive.outputs.tar || steps.archive.outputs.zip }}
+          if-no-files-found: error
+          overwrite: true
+
+  vsix:
+    needs: release
+    if: contains(fromJSON(needs.release.outputs.paths), 'plugins/vscode')
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: *platforms
+    runs-on: ${{ matrix.platform.runner }}
+    cache-mode: write-only
+    env:
+      ${{ insert }}: ${{ matrix.platform }}
+      CARGO_BUILD_TARGET: ${{ matrix.platform.rust_target }}
+    steps:
+      - uses: actions/checkout@v7
+        with: &extension
+          ref: ${{ fromJSON(needs.release.outputs.packages)['plugins/vscode--sha'] }}
+          persist-credentials: false
+      - *rust
+      - *cache
+      - &mise
+        uses: kjanat/mise-action@v6
+        with:
+          install_args: node npm npm:@vscode/vsce npm:ovsx
+      - working-directory: plugins/vscode
+        shell: bash
+        run: |
+          npm ci
+          vsce package --no-update-package-json --target "$vsix_target"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ fromJSON(needs.release.outputs.packages)['plugins/vscode--tag_name'] }}-${{ env.vsix_target }}
+          path: plugins/vscode/*.vsix
+          if-no-files-found: error
+          overwrite: true
+
+  github:
+    needs: [release, binaries, vsix]
+    if: "!cancelled() && needs.release.result == 'success' && needs.release.outputs.github_releases == 'true' && needs.release.outputs.paths != '[]'"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        path: ${{ fromJSON(needs.release.outputs.paths) }}
+    concurrency:
+      group: publish-${{ matrix.path }}
+      queue: max
+    env:
+      tag: ${{ fromJSON(needs.release.outputs.packages)[format('{0}--tag_name', matrix.path)] }}
+      release_id: ${{ fromJSON(needs.release.outputs.packages)[format('{0}--id', matrix.path)] }}
+      assets: ${{ matrix.path != 'crates/wit-syntax' && matrix.path != 'crates/wit-compiler' }}
+    steps:
+      - uses: actions/download-artifact@v8
+        if: env.assets == 'true'
+        with: &download
+          pattern: ${{ env.tag }}-*
+          merge-multiple: true
+          path: packages
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const { repos } = github.rest;
+            const params = { ...context.repo, release_id: Number(process.env.release_id) };
+            const { data: release } = await repos.getRelease(params);
+            if (!release.draft) return;
+            if (release.tag_name !== process.env.tag) throw Error('Draft tag changed');
+            if (process.env.assets === 'true') {
+              const files = await (await glob.create('packages/*')).glob();
+              if (files.length !== 4) throw Error('Expected one package per platform');
+              for (const file of files) {
+                const name = require('node:path').basename(file);
+                const data = await require('node:fs/promises').readFile(file);
+                const asset = release.assets.find(a => a.name === name);
+                if (asset) {
+                  const digest = 'sha256:' + require('node:crypto').hash('sha256', data);
+                  if (asset.state !== 'uploaded' || asset.digest !== digest) throw Error(`Check draft asset ${name}`);
+                  continue;
+                }
+                await repos.uploadReleaseAsset({
+                  ...params, name, data, headers: { 'content-type': 'application/octet-stream' }
+                });
+              }
+            }
+            let latest = false;
+            if (!release.prerelease && /^wit-lsp-v\d+\.\d+\.\d+$/.test(release.tag_name)) {
+              const current = await repos.getLatestRelease(context.repo).catch(error => {
+                if (error.status !== 404) throw error;
+              });
+              latest = !current || release.tag_name.localeCompare(current.data.tag_name, 'en', { numeric: true }) > 0;
+            }
+            await repos.updateRelease({ ...params, draft: false, make_latest: String(latest) });
+
+  extension-registries:
+    needs: [release, vsix]
+    if: needs.release.outputs.marketplace == 'true' || needs.release.outputs.open_vsx == 'true'
+    runs-on: ubuntu-latest
+    permissions: *oidc
+    env:
+      tag: ${{ fromJSON(needs.release.outputs.packages)['plugins/vscode--tag_name'] }}
+    steps:
+      - uses: actions/checkout@v7
+        with: *extension
+      - *mise
+      - uses: actions/download-artifact@v8
+        with: *download
+      - if: needs.release.outputs.marketplace == 'true'
+        run: vsce publish --oidc --skip-duplicate --packagePath packages/*.vsix
+      - if: needs.release.outputs.open_vsx == 'true'
+        run: ovsx publish --trusted-publishing --skip-duplicate --packagePath packages/*.vsix
+
+  wit-syntax:
+    needs: release
+    if: "!cancelled() && !failure() && needs.release.outputs.crates_io == 'true' && contains(fromJSON(needs.release.outputs.paths), 'crates/wit-syntax')"
+    runs-on: ubuntu-latest
+    environment: crates-io
+    cache-mode: write-only
+    permissions: *oidc
+    steps: &publishCrate
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ fromJSON(needs.release.outputs.packages)[format('crates/{0}--sha', github.job)] }}
+          persist-credentials: false
+      - uses: kjanat/beepboop/actions/begin@v1
+        with:
+          operation: ${{ github.job }}
+          version: ${{ fromJSON(needs.release.outputs.packages)[format('crates/{0}--version', github.job)] }}
+      - *cache
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+        # BeepBoop supplies the bootstrap grant for unpublished crate names.
+        continue-on-error: true
+      - uses: kjanat/beepboop/actions/publish@v1
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  wit-compiler:
+    needs: [release, wit-syntax]
+    if: "!cancelled() && !failure() && needs.release.outputs.crates_io == 'true' && contains(fromJSON(needs.release.outputs.paths), 'crates/wit-compiler')"
+    runs-on: ubuntu-latest
+    environment: crates-io
+    cache-mode: write-only
+    permissions: *oidc
+    steps: *publishCrate
+
+  wit-lsp:
+    needs: [release, wit-compiler]
+    if: "!cancelled() && !failure() && needs.release.outputs.crates_io == 'true' && contains(fromJSON(needs.release.outputs.paths), 'crates/wit-lsp')"
+    runs-on: ubuntu-latest
+    environment: crates-io
+    cache-mode: write-only
+    permissions: *oidc
+    steps: *publishCrate
+
+  wit-cli:
+    needs: [release, wit-lsp]
+    if: "!cancelled() && !failure() && needs.release.outputs.crates_io == 'true' && contains(fromJSON(needs.release.outputs.paths), 'crates/wit-cli')"
+    runs-on: ubuntu-latest
+    environment: crates-io
+    cache-mode: write-only
+    permissions: *oidc
+    steps: *publishCrate
