@@ -1,6 +1,0 @@
-#:schema https://cdn.jsdelivr.net/gh/kjanat/actionlint@master/actionlint.schema.json
-
-[[ignores]]
-rule   = "script-interpolation"
-file   = ".github/workflows/release-please.yml"
-reason = "Inline pinned tool versions, matrix targets and the runner-specific packaging command in the job log."
