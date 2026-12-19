@@ -121,7 +121,7 @@ jobs:
           name: coverage-lcov
           path: ${{ runner.temp }}/coverage
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@72404638b7f232e9fe665ac9a855a394be48fbbf # codecov/codecov-action#1981
         with:
           use_oidc: true
           files: ${{ runner.temp }}/coverage/lcov.info
