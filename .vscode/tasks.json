@@ -12,7 +12,7 @@
 				"background": {
 					"activeOnStart": true,
 					"beginsPattern": "Build start|changed, rebuilding",
-					"endsPattern": "Rebuilt in|Build complete|Build failed"
+					"endsPattern": "^WIT extension ready$"
 				}
 			},
 			"isBackground": true,

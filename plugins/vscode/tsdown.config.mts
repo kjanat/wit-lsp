@@ -1,9 +1,40 @@
 import { execFileSync } from "node:child_process";
+import { copyFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { defineConfig } from "tsdown";
+
+// Cargo knows the target directory, target triple and platform-specific suffix.
+function buildServer(release: boolean): string {
+    const args = [
+        "build", "--locked", "--bin", "wit-lsp",
+        "--message-format=json-render-diagnostics",
+    ];
+    if (release) {
+        args.push("--release");
+    }
+    const output = execFileSync(process.env.CARGO || "cargo", args, {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "inherit"],
+    });
+    for (const line of output.split("\n")) {
+        if (!line.startsWith("{")) {
+            continue;
+        }
+        const artifact = JSON.parse(line);
+        if (
+            artifact.reason === "compiler-artifact" &&
+            artifact.target.name === "wit-lsp" &&
+            artifact.executable
+        ) {
+            return artifact.executable;
+        }
+    }
+    throw new Error("Cargo did not report a wit-lsp executable");
+}
 
 export default defineConfig(({ env, watch }) => {
     const release = env?.NODE_ENV === "production";
-    const binary = process.platform === "win32" ? "wit-lsp.exe" : "wit-lsp";
+    let executable: string | undefined;
 
     return {
         entry: ["src/extension.ts"],
@@ -24,11 +55,18 @@ export default defineConfig(({ env, watch }) => {
         },
         hooks: {
             "build:prepare"() {
-                const args = ["build", "--locked", "--bin", "wit-lsp"];
-                if (release) args.push("--release");
-                execFileSync(process.env.CARGO || "cargo", args, { stdio: "inherit" });
+                executable = buildServer(release);
+            },
+            "build:done"({ options }) {
+                // In watch mode both the JS and declaration builds must succeed.
+                if (executable) {
+                    copyFileSync(executable, join(options.outDir, basename(executable)));
+                    executable = undefined;
+                }
+                if (watch) {
+                    console.log("WIT extension ready");
+                }
             },
         },
-        copy: [`../../target/${release ? "release" : "debug"}/${binary}`],
     };
 });
