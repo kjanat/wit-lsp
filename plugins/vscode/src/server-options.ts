@@ -27,6 +27,7 @@ export async function loadServerOptions(
                 exePath = path.resolve(
                     context.extensionPath,
                     "dist",
+                    "bin",
                     "wit-lsp" + exeSuffix,
                 );
             }
