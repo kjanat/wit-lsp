@@ -149,9 +149,7 @@ new release PR if the original inputs cannot be verified.
 
 ### Testing release changes
 
-Run `node --test .github/release-please/release.test.cjs` for ownership,
-recovery and publication checks. For the full release rehearsal, use
-mocked GitHub and registry responses with the packaged VSIX and Cargo
+Use mocked GitHub and registry responses with the packaged VSIX and Cargo
 workspace metadata from the same commit.
 
 | Input                                                      | Expected result                                                                         |
