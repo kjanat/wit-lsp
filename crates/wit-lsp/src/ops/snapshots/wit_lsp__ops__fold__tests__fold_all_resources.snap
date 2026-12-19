@@ -1,5 +1,5 @@
 ---
-source: crates/wit-language-server/src/ops/fold.rs
+source: crates/wit-lsp/src/ops/fold.rs
 expression: "&got"
 ---
 - startLine: 2

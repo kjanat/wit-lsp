@@ -2,38 +2,36 @@ name: Release Please
 
 on:
   push:
-    branches: [main]
-    tags: ["*"]
+    branches: [master]
+    tags: ["wit-lsp-v*", "wit-cli-v*"]
   repository_dispatch:
 
+permissions:
+  contents: read
+
 env:
-  DEFAULT_CRATE_NAME: wit_language_server
   RUST_BACKTRACE: 1
 
 jobs:
-  token:
-    name: Acquire beepboop token
-    runs-on: ubuntu-slim
-    outputs:
-      token: ${{ steps.beepboop.outputs.token }}
+  release:
+    name: Create Release
+    if: github.repository_owner == 'kjanat' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
     steps:
+      - name: Install release-please
+        run: npm install --global release-please@17.13.0
       - uses: kjanat/beepboop/actions/token@v1
         id: beepboop
         with:
           permission-contents: write
           permission-pull-requests: write
-
-  release:
-    name: Create Release
-    needs: token
-    if: github.repository_owner == 'kjanat'
-    runs-on: ubuntu-latest
-    env: { REPOSITORY_URL: "${{ github.repositoryUrl }}" }
-    steps:
-      - name: Install release-please
-        run: npm install --global release-please@17.13.0
       - name: Update the Release PR
-        env: &token { GITHUB_TOKEN: "${{ needs.token.outputs.token }}" }
+        env: &token { GITHUB_TOKEN: "${{ steps.beepboop.outputs.token }}" }
         run: release-please release-pr
           --debug
           --repo-url="${REPOSITORY_URL}"
@@ -56,15 +54,12 @@ jobs:
     name: Publish to crates.io (if necessary)
     if: false
     runs-on: ubuntu-latest
-    needs:
-      - release
-      - token
+    needs: release
     concurrency: release-please-publish-crates-io
     cache-mode: write-only
     steps:
       - uses: actions/checkout@v7
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
+      - run: rustup install --no-self-update
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
       - name: Install cargo-workspaces
@@ -74,12 +69,115 @@ jobs:
         env: { CARGO_REGISTRY_TOKEN: "${{ secrets.CRATES_IO_TOKEN }}" }
         run: cargo workspaces publish --from-git --yes
 
+  build-binary-artifacts:
+    name: Build ${{ github.ref_name }} (${{ matrix.target }})
+    if: >-
+      github.repository_owner == 'kjanat' &&
+      (startsWith(github.ref, 'refs/tags/wit-lsp-v') || startsWith(github.ref, 'refs/tags/wit-cli-v'))
+    runs-on: ${{ matrix.runner }}
+    cache-mode: write-only
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - runner: macos-latest
+            target: x86_64-apple-darwin
+          - runner: macos-latest
+            target: aarch64-apple-darwin
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+    env:
+      BINARY: &binary ${{ case(startsWith(github.ref, 'refs/tags/wit-cli-v'), 'wit-cli', 'wit-lsp') }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup install --no-self-update
+      - run: rustup target add "$TARGET"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Compile
+        run: cargo build --locked --profile dist --package "$BINARY" --bin "$BINARY" --target "$TARGET"
+      - name: Package binary and licenses
+        run: |
+          mkdir -p target/distrib
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python -m zipfile -c "target/distrib/$BINARY-$TARGET.zip" "target/$TARGET/dist/$BINARY.exe" LICENSE_APACHE.md LICENSE_MIT.md
+          else
+            tar -czf "target/distrib/$BINARY-$TARGET.tar.gz" LICENSE_APACHE.md LICENSE_MIT.md -C "target/$TARGET/dist" "$BINARY"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.BINARY }}-${{ matrix.target }}
+          path: target/distrib/${{ env.BINARY }}-${{ matrix.target }}.*
+          if-no-files-found: error
+
+  upload-binary-artifacts:
+    name: Attach archives to the ${{ github.ref_name }} release
+    needs: build-binary-artifacts
+    env:
+      BINARY: *binary
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ${{ env.BINARY }}-*
+          merge-multiple: true
+          path: archives
+      - uses: actions/github-script@v9
+        name: Attach binary archives to the release
+        env:
+          ASSET_GLOB: archives/${{ env.BINARY }}-*
+          MARK_LATEST: ${{ env.BINARY == 'wit-lsp' }}
+        with: &uploadAssets
+          script: |
+            const fs = require('node:fs/promises');
+            const path = require('node:path');
+            const tag = process.env.GITHUB_REF_NAME;
+            const globber = await glob.create(process.env.ASSET_GLOB);
+            const files = await globber.glob();
+            if (!files.length) throw new Error(`No assets matched ${process.env.ASSET_GLOB}`);
+
+            const { data: release } = await github.rest.repos.getReleaseByTag({
+              ...context.repo, tag,
+            });
+            const target = { ...context.repo, release_id: release.id };
+            for (const file of files) {
+              const name = path.basename(file);
+              const existing = release.assets.find(asset => asset.name === name);
+              if (existing) {
+                if (existing.state !== 'uploaded' || !existing.size) {
+                  throw new Error(`Inspect incomplete asset ${name} on ${tag} before retrying`);
+                }
+                core.info(`Keeping published asset ${name} on ${tag}`);
+                continue;
+              }
+              const data = await fs.readFile(file);
+              await github.rest.repos.uploadReleaseAsset({
+                ...target, name, data,
+                headers: { 'content-type': 'application/octet-stream', 'content-length': data.length },
+              });
+            }
+            if (process.env.MARK_LATEST === 'true' && !release.prerelease && !release.draft) {
+              await github.rest.repos.updateRelease({ ...target, make_latest: 'true' });
+            }
+
   publish-vscode-plugin:
     name: Publish the VS Code plugin (${{ matrix.target }})
     if: false
     # startsWith(github.ref, 'refs/tags/vscode-plugin-v') && github.repository_owner == 'kjanat'
+    permissions:
+      contents: write
     runs-on: ${{ matrix.runner }}
-    needs: token
+    cache-mode: write-only
     strategy:
       matrix:
         include:
@@ -97,8 +195,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
+      - run: rustup install --no-self-update
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
       - name: Setup Node
@@ -113,51 +210,12 @@ jobs:
         run: npm run package
       - name: Package
         run: npx @vscode/vsce package --no-update-package-json --target='${{ matrix.target }}'
-      - name: Upload the vsix file to the GitHub Release
-        run: gh release upload "${TAG_NAME#refs/tags/}" ./*.vsix
+      - uses: actions/github-script@v9
+        name: Attach the VSIX to the release
         env:
-          GITHUB_TOKEN: ${{ needs.token.outputs.token }}
-          TAG_NAME: ${{ github.ref }}
+          ASSET_GLOB: plugins/vscode/*.vsix
+        with: *uploadAssets
       - name: Publish
         run: npx @vscode/vsce publish --no-update-package-json --target='${{ matrix.target }}'
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
-
-  upload-language-server-artifacts:
-    name: Upload the Language Server binary (${{ matrix.target }})
-    if: startsWith(github.ref, 'refs/tags/wit-language-server-v') && github.repository_owner == 'kjanat'
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      matrix:
-        include:
-          - runner: ubuntu-latest
-            target: x86_64-unknown-linux
-          - runner: macos-latest
-            target: x86_64-apple-darwin
-          - runner: macos-latest
-            target: aarch64-apple-darwin
-          - runner: windows-latest
-            target: x86_64-pc-windows-msvc
-    steps:
-      - uses: actions/checkout@v7
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
-      - name: Rust Cache
-        uses: Swatinem/rust-cache@v2
-      - name: Install cargo-dist
-        uses: taiki-e/install-action@v2
-        with: { tool: cargo-dist }
-      - name: Record the Tag Name
-        run: echo "TAG_NAME=${TAG_NAME#refs/tags/}" >>"${GITHUB_ENV}"
-      - name: Compile
-        run: cargo build --workspace --verbose --profile=dist
-      - name: Generate the Archive
-        run: cargo dist --verbose=info --target='${{ matrix.target }}' --tag='${{ env.TAG_NAME }}'
-      - name: Upload Release Artifacts
-        env: &ghToken
-          GH_TOKEN: ${{ needs.token.outputs.token }}
-        run: rm -rf ./target/distrib/source.*;
-          gh release upload "${TAG_NAME}" target/distrib/wit-language-server*
-      - name: Mark this as the latest release
-        env: *ghToken
-        run: gh release edit --latest "${TAG_NAME}"

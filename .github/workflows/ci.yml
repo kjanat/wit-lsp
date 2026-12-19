@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches:
-      - main
+      - master
 
 env:
   RUST_BACKTRACE: 1
@@ -14,8 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   rust:
@@ -34,8 +33,7 @@ jobs:
           git config --global core.autocrlf false
           git config --global core.eol lf
       - uses: actions/checkout@v7
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
+      - run: rustup install --no-self-update
       - name: Install Nextest
         uses: taiki-e/install-action@nextest
       - name: Rust Cache
@@ -54,10 +52,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - run: rustup install --no-self-update
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
       - name: Check Formatting
         run: cargo fmt --all --verbose --check
       - name: Clippy
@@ -71,10 +68,9 @@ jobs:
         working-directory: plugins/vscode
     steps:
       - uses: actions/checkout@v7
+      - run: rustup install --no-self-update
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -83,75 +79,77 @@ jobs:
           cache-dependency-path: plugins/vscode/package-lock.json
       - name: Install JavaScript Dependencies
         run: npm ci
+      - name: Test server launch arguments
+        run: npm run test:launcher
       - name: Build
         run: npm run compile
 
   code-coverage:
     name: Code Coverage
-    if: github.repository_owner == 'Michael-F-Bryan'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Rust Cache
+      - run: rustup install --no-self-update
+      - name: Install Nextest
         uses: taiki-e/install-action@nextest
       - name: Install llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
       - name: Generate Code Coverage
-        run: cargo llvm-cov --all-features --workspace --lcov --output-path lcov.info
+        run: cargo llvm-cov nextest --locked --all-features --workspace --lcov --output-path lcov.info
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-lcov
+          path: lcov.info
+          if-no-files-found: error
+          retention-days: 1
+
+  codecov:
+    name: Upload coverage to Codecov
+    needs: code-coverage
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage-lcov
+          path: ${{ runner.temp }}/coverage
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v7
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: lcov.info
+          use_oidc: true
+          files: ${{ runner.temp }}/coverage/lcov.info
+          disable_search: true
           fail_ci_if_error: true
 
   api-docs:
     name: Publish API Docs to GitHub Pages
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Rust Cache
+      - run: rustup install --no-self-update
+      - name: Install Nextest
         uses: taiki-e/install-action@nextest
       - name: Install llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
-      - name: Setup Rust
-        uses: dsherret/rust-toolchain-file@v1
       - name: Generate Docs
         run: cargo xtask doc
         env:
           RUST_LOG: debug
       - name: Upload Docs
         uses: JamesIves/github-pages-deploy-action@v4
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         with:
           branch: gh-pages
           folder: public
           single-commit: true
-
-  workflow-times:
-    name: Workflow Timings
-    runs-on: ubuntu-latest
-    needs:
-      - rust
-      - vscode
-    if: always()
-    steps:
-      - name: Time Reporter
-        uses: Michael-F-Bryan/workflow-timer@v0.2.4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          jobs: |
-            Compile and Test (ubuntu-latest)
-            Compile and Test (macos-latest)
-            Compile and Test (windows-latest)
-            VS Code Plugin
-          message: |
-            Make sure you keep an eye on build times!
-
-            The goal is to keep CI times under 5 minutes so developers can maintain a fast edit-compile-test cycle.

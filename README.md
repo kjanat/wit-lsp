@@ -1,7 +1,7 @@
 # wit-lsp
 
-[![Continuous Integration](https://github.com/Michael-F-Bryan/wit-lsp/actions/workflows/ci.yml/badge.svg)](https://github.com/Michael-F-Bryan/wit-lsp/actions/workflows/ci.yml)
-[![codecov](https://codecov.io/gh/Michael-F-Bryan/wit-lsp/graph/badge.svg?token=0HHP8EX5UY)](https://codecov.io/gh/Michael-F-Bryan/wit-lsp)
+[![Continuous Integration](https://github.com/kjanat/wit-lsp/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/kjanat/wit-lsp/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/kjanat/wit-lsp/branch/master/graph/badge.svg)](https://app.codecov.io/gh/kjanat/wit-lsp)
 
 ([API Docs][api-docs] | [Code Coverage][coverage] | [Error Code Index][error-codes])
 
@@ -36,9 +36,38 @@ An alternative Language Server implementation for [WIT][wit].
 
 ## Install
 
+This fork renames the upstream `wit` command to `wit-cli` and adds a standalone
+`wit-lsp` executable. Configure your editor to run `wit-lsp --stdio`
+with `LISTEN`, `CONNECT`, and `STDIO` unset.
+
+Prebuilt binaries are planned for [GitHub Releases](https://github.com/kjanat/wit-lsp/releases).
+For now, install either tool from source with Cargo.
+
 ```sh
-cargo install --git 'https://github.com/kjanat/wit-lsp' 'wit-cli' --locked --branch 'master' --bin 'wit'
+cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked wit-lsp
+cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked wit-cli
 ```
+
+In VS Code, clear `wit-language-server.server.path` to use the bundled server
+or set it to the path of `wit-lsp`. The extension adds `language-server` for
+other executable names, including renamed CLIs and wrappers. For a renamed
+standalone server, set `wit-language-server.server.mode` to `standalone`.
+Reload the window after changing either [setting](plugins/vscode/README.md).
+
+## Logging
+
+Both commands write logs to stderr. With `RUST_LOG` unset, they log warnings
+and server and compiler info. An empty value or one with no valid directives
+limits logging to errors. Valid directives still apply alongside invalid ones.
+To see the bound address when using `--listen`, enable
+`RUST_LOG=warn,wit_lsp::transport=debug`.
+
+Both commands accept the old `wit_language_server` and `wit_cli::language_server`
+log targets as aliases for `wit_lsp` and `wit_lsp::transport`, respectively.
+This includes module filters such as `wit_language_server::workspace_files`.
+To suppress workspace scan and read warnings that include local paths as well
+as transport logs that include socket addresses, use
+`RUST_LOG=warn,wit_lsp::workspace_files=off,wit_lsp::transport=off`.
 
 ## Workspace files
 
@@ -81,10 +110,10 @@ conditions.
 The intent of this crate is to be free of soundness bugs. The developers will
 do their best to avoid them, and welcome help in analysing and fixing them.
 
-[api-docs]: https://michael-f-bryan.github.io/wit-lsp/crate-docs
-[coverage]: https://michael-f-bryan.github.io/wit-lsp/coverage
+[api-docs]: https://kjanat.github.io/wit-lsp/crate-docs
+[coverage]: https://kjanat.github.io/wit-lsp/coverage
 [crev]: https://github.com/crev-dev/cargo-crev
-[error-codes]: https://michael-f-bryan.github.io/wit-lsp/error-codes.html
+[error-codes]: https://kjanat.github.io/wit-lsp/error-codes.html
 [vscode-wit]: https://github.com/bytecodealliance/vscode-wit
 [wit]: https://github.com/WebAssembly/component-model/blob/main/design/mvp/WIT.md
 

@@ -4,14 +4,14 @@
     "message": "Name defined multiple times",
     "severity": "Error",
     "error_code": "E002",
-    "description": "# E002: Name defined multiple times\n\nItems with the same name were defined in the same scope.\n\n"
+    "description": "# E002: Name defined multiple times\n\nItems with the same name were defined in the same scope.\n"
   },
   {
     "type_name": "wit_compiler::diagnostics::MultipleConstructors",
     "message": "Resource has multiple constructors",
     "severity": "Error",
     "error_code": "E003",
-    "description": "# E003: Resource has multiple constructors\n\nA *Resource* contains multiple `constructor()` functions.\n"
+    "description": "# E003: Resource has multiple constructors\n\nA _Resource_ contains multiple `constructor()` functions.\n"
   },
   {
     "type_name": "wit_compiler::diagnostics::SyntaxError",

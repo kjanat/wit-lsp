@@ -91,9 +91,10 @@ async function cargoBuild(compiler) {
   const isProduction = compiler.options.mode === "production";
   const cargo = process.env.CARGO || "cargo" + exeSuffix;
   const profile = isProduction ? "release" : "dev";
+  const bin = "wit-lsp";
   const args = [
     "build",
-    "--bin=wit",
+    `--bin=${bin}`,
     `--profile=${profile}`,
   ];
   if (process.env.CI) {
@@ -106,7 +107,7 @@ async function cargoBuild(compiler) {
 
   await fs.mkdir(compiler.outputPath, { recursive: true });
 
-  const binaryName = "wit" + exeSuffix;
+  const binaryName = bin + exeSuffix;
   const targetDir = path.resolve(projectRoot, "target", isProduction ? "release" : "debug");
   const sourcePath = path.resolve(targetDir, binaryName);
   const destPath = path.resolve(compiler.outputPath, binaryName);

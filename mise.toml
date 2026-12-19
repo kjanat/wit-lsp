@@ -1,0 +1,8 @@
+[tools]
+"github:kjanat/kprint" = { version = "latest", auto_update = true }
+node                   = "26"
+npm                    = "12"
+tombi                  = { version = "latest", auto_update = true }
+
+[tasks]
+fmt = { alias = ["f", "format"], run = "kprint fmt" }

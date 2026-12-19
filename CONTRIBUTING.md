@@ -6,17 +6,31 @@ This project contains several releasable components,
 
 - `tree-sitter-wit` - the [Tree Sitter][tree-sitter] parser for [the WIT format][wit], [pinned to Bytecode Alliance upstream](https://github.com/bytecodealliance/tree-sitter-wit) in `Cargo.toml`
 - `crates/wit-compiler` - an incremental compiler for the WIT language
-- `crates/wit-language-server` - the actual [Language Server][ls] implementation
-- `crates/wit-cli` - the `wit` command-line tool, including the language server
+- `crates/wit-lsp` - the [Language Server][ls] implementation and standalone `wit-lsp` executable
+- `crates/wit-cli` - the `wit-cli` tool with `parse` and `language-server` subcommands
 - `plugins/vscode` - an extension for VS Code which uses the language server
 
 It also contains a `crates/xtask` crate for running useful internal commands.
 
 ## Development
 
-Use the Rust toolchain pinned in `rust-toolchain.toml`. Build the executable with
-`cargo build-ls`, then configure your editor to run `target/release/wit` with
-`language-server --stdio`. Rebuild it and restart the language server after changes.
+Use the Rust toolchain pinned in `rust-toolchain.toml`.
+
+| Command           | Release binary           |
+| ----------------- | ------------------------ |
+| `cargo build-ls`  | `target/release/wit-lsp` |
+| `cargo build-cli` | `target/release/wit-cli` |
+
+Configure your editor to run `target/release/wit-lsp --stdio`. Unset `LISTEN`,
+`CONNECT`, and `STDIO` in the server process so inherited transport settings
+cannot conflict with the editor. Rebuild and restart the server after changes.
+
+The server crate is now `wit-lsp`. Update Rust imports and `RUST_LOG` targets
+from `wit_language_server` to `wit_lsp`. See [logging](README.md#logging) for
+workspace and transport filters shared by both binaries.
+
+On Windows, the workspace symlink test requires Developer Mode or permission
+to create symbolic links. It exercises file links, directory links and a cycle.
 
 Before submitting a change, run:
 
@@ -55,41 +69,30 @@ On the other hand, if CI takes 30 minutes to complete, developers will avoid
 your project like the plague because getting even the most trivial changes
 merged becomes a multi-hour chore.
 
-To help this, we have [a GitHub Action][workflow-timer] which will post comments
-on each PR to let you know how much your changes have affected CI times.
-
 ## Testing the VS Code Extension
 
-You can test the VS Code extension is by using the *"Run Extension"* launch
-command found in the *"Run and Debug"* panel down the side.
+You can test the VS Code extension is by using the _"Run Extension"_ launch
+command found in the _"Run and Debug"_ panel down the side.
 
 This should automatically compile the extension and open a new VS Code window
 with the extension installed.
 
 ## Releasing
 
-This repository uses [Release Please][release-please] to automate a lot of the
-work around creating releases.
+[Release Please][release-please] updates the release PR on pushes to `master`
+using [Conventional Commits][conv]. Merging the release PR creates GitHub
+releases for the changed components.
 
-Every time a commit following the [Conventional Commit Style][conv] is merged
-into `main`, the [`release-please.yml`](.github/workflows/release-please.yml)
-workflow will run and update the "Release PR" to reflect the new changes.
+Pushing a `wit-lsp-v*` tag builds the standalone server. A `wit-cli-v*` tag
+builds the CLI. Each tag produces four archives for Linux x86-64, macOS x86-64
+and arm64, and Windows x86-64. The matching GitHub release must
+exist when the upload job starts after all four builds pass. If you pushed
+the tag manually and the upload failed because the release was missing,
+create a GitHub release for the existing tag, then choose **Re-run failed jobs**
+in the Actions run. Retries keep published archives and upload missing ones.
 
-For commits that just fix bugs (i.e. the message starts with `"fix: "`), the
-associated crate will receive a changelog entry and a patch version bump.
-Similarly, adding a new feature (i.e. `"feat:"`) does a minor version bump and
-adding breaking changes (i.e. `"fix!:"` or `"feat!:"`) will result in a major
-version bump.
-
-When the release PR is merged, the updated changelog and bumped version number
-will be merged into the `main` branch, the `release-please.yml` workflow will
-automatically generate GitHub Releases, and CI will publish the package to NPM.
-
-TL;DR:
-
-1. Use [Conventional Commit Messages][conv] whenever you make a noteworthy change
-2. Merge the release PR when ready to release
-3. Let the automation do everything else
+Only stable `wit-lsp` releases are promoted to latest by the upload job.
+Publishing to crates.io and the VS Code Marketplace remains disabled.
 
 [conv]: https://www.conventionalcommits.org/en/v1.0.0/
 [fast-rust-builds]: https://matklad.github.io/2021/09/04/fast-rust-builds.html
@@ -97,4 +100,3 @@ TL;DR:
 [release-please]: https://github.com/googleapis/release-please
 [tree-sitter]: https://tree-sitter.github.io/tree-sitter/
 [wit]: https://github.com/WebAssembly/component-model/blob/main/design/mvp/WIT.md
-[workflow-timer]: https://github.com/Michael-F-Bryan/workflow-timer

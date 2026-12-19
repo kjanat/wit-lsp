@@ -1,5 +1,4 @@
 mod diags;
-mod language_server;
 mod parse;
 
 pub(crate) use self::diags::print_diagnostics;
@@ -10,10 +9,12 @@ use build_info::VersionControl;
 use clap::{Parser, ValueEnum};
 use color_eyre::eyre::Report;
 
-use crate::{language_server::LanguageServer, parse::Parse};
+use wit_lsp::ServerArgs;
+
+use crate::parse::Parse;
 
 #[derive(Debug, Clone, Parser)]
-#[clap(about)]
+#[command(about = "WIT command-line tools", arg_required_else_help = true)]
 pub struct Args {
     /// Print out the version info.
     #[clap(short = 'V', long, global = true)]
@@ -22,19 +23,18 @@ pub struct Args {
     #[clap(short, long, requires = "version", global = true)]
     verbose: bool,
     #[clap(subcommand)]
-    cmd: Cmd,
+    cmd: Option<Cmd>,
 }
 
 impl Args {
     pub fn run(self) -> Result<(), Report> {
-        if self.version {
-            print_version(self.verbose);
-            return Ok(());
-        }
-
-        match self.cmd {
-            Cmd::LanguageServer(c) => c.run(),
-            Cmd::Parse(p) => p.run(),
+        match (self.version, self.cmd) {
+            (false, Some(Cmd::LanguageServer(server))) => Ok(server.run()?),
+            (false, Some(Cmd::Parse(parse))) => parse.run(),
+            _ => {
+                print_version(self.verbose);
+                Ok(())
+            }
         }
     }
 }
@@ -43,7 +43,7 @@ impl Args {
 enum Cmd {
     /// Start the language server.
     #[clap(alias = "serve")]
-    LanguageServer(LanguageServer),
+    LanguageServer(ServerArgs),
     /// Parse a file and dump its syntax tree.
     Parse(Parse),
 }

@@ -1,5 +1,5 @@
 ---
-source: crates/wit-language-server/src/ops/completion.rs
+source: crates/wit-lsp/src/ops/completion.rs
 expression: result
 ---
 {

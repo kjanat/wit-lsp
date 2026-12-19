@@ -1,11 +1,11 @@
 use std::net::SocketAddr;
 
-use clap::Parser;
-use color_eyre::eyre::Report;
+use clap::Args;
 use tower_lsp::Server;
 
-#[derive(Debug, Clone, Parser)]
-pub(crate) struct LanguageServer {
+/// Transport options shared by the standalone server and the CLI.
+#[derive(Debug, Clone, Args)]
+pub struct ServerArgs {
     /// Connect to a port that the client is serving on.
     #[clap(short, long, env, group = "mode")]
     connect: Option<SocketAddr>,
@@ -17,9 +17,10 @@ pub(crate) struct LanguageServer {
     stdio: bool,
 }
 
-impl LanguageServer {
+impl ServerArgs {
+    /// Serve one client over the selected transport, defaulting to stdio.
     #[tokio::main]
-    pub async fn run(self) -> Result<(), Report> {
+    pub async fn run(self) -> std::io::Result<()> {
         let mode = self.mode().unwrap_or(Mode::Stdio);
 
         tracing::info!(
@@ -53,13 +54,13 @@ enum Mode {
     Stdio,
 }
 
-async fn serve(mode: Mode) -> color_eyre::Result<()> {
-    let (service, socket) = wit_language_server::service();
+async fn serve(mode: Mode) -> std::io::Result<()> {
+    let (service, socket) = crate::service();
 
     match mode {
         Mode::Connect(addr) => {
             // The client has opened a socket and wants us to connect to them. This
-            // is pretty typical for clients based on vscode-langaugeclient.
+            // is pretty typical for clients based on vscode-languageclient.
             tracing::debug!(%addr, "Connecting to client");
             let mut stream = tokio::net::TcpStream::connect(addr).await?;
             let (reader, writer) = stream.split();
@@ -71,7 +72,7 @@ async fn serve(mode: Mode) -> color_eyre::Result<()> {
             let listener = tokio::net::TcpListener::bind(addr).await?;
             let local_addr = listener.local_addr()?;
 
-            tracing::info!(addr=%local_addr, "Waiting for connections");
+            tracing::debug!(addr=%local_addr, "Waiting for connections");
             let (mut stream, client_addr) = listener.accept().await?;
             tracing::debug!(client=%client_addr, "Client connected");
 

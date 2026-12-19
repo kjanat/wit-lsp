@@ -6,7 +6,7 @@ use support::*;
 #[tokio::test]
 async fn inline_navigation_completion_and_diagnostics_track_buffer_edits() {
     for newline in ["\n", "\r\n"] {
-        let (mut server, _socket) = wit_language_server::service();
+        let (mut server, _socket) = wit_lsp::service();
         initialize(&mut server).await;
         let uri = "file:///inline.wit";
         let source = "interface types { type remote = u32; }\nworld app {\n type outer = u32;\n import api: interface {\n  use types.{remote as imported};\n  /* é😀 */ record local { field: imported }\n  f: func(value: local);\n }\n export api: interface {\n  type sibling = bool;\n  type local = string;\n  f: func(value: local);\n }\n}".replace('\n', newline);
@@ -102,7 +102,7 @@ async fn inline_bodies_report_unknown_names_and_duplicates() {
         "interface types {} world app { import api: interface { use types.{missing}; } }",
         "world app { export api: interface { type repeated = u32; type repeated = bool; } }",
     ] {
-        let (mut server, _socket) = wit_language_server::service();
+        let (mut server, _socket) = wit_lsp::service();
         initialize(&mut server).await;
         let uri = "file:///inline.wit";
         open(&mut server, uri, source).await;

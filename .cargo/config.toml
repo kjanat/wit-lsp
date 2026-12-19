@@ -1,3 +1,4 @@
 [alias]
-build-ls = "build --package=wit-cli --release"
-xtask    = "run --quiet --package=xtask --"
+build-cli = "build --package=wit-cli --bin=wit-cli --release"
+build-ls  = "build --package=wit-lsp --bin=wit-lsp --release"
+xtask     = "run --quiet --package=xtask --"

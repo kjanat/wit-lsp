@@ -1,6 +1,10 @@
 .vscode/**
 .vscode-test/**
 out/**
+dist/**
+!dist/extension.js
+!dist/wit-lsp
+!dist/wit-lsp.exe
 node_modules/**
 src/**
 .gitignore

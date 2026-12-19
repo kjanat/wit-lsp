@@ -1,3 +1,3 @@
 # E003: Resource has multiple constructors
 
-A *Resource* contains multiple `constructor()` functions.
+A _Resource_ contains multiple `constructor()` functions.

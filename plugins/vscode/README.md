@@ -1,15 +1,19 @@
-# The WIT Language Server
+# WIT Language Server
 
-## Features
+Open a WIT file to start the bundled `wit-lsp` server over stdio.
 
-Describe specific features of your extension including screenshots of your extension in action. Image paths are relative to this README file.
+## Extension settings
 
-For example if there is an image subfolder under your extension project workspace:
-
-\!\[feature X\]\(images/feature-x.png\)
-
-> Tip: Many popular extensions utilize animations. This is an excellent way to show off your extension! We recommend short, focused animations that are easy to follow.
-
-## Extension Settings
-
-> TODO: Document the settings
+- `wit-language-server.server.path` overrides the bundled executable. Clear it
+  to use the bundle. The extension passes `--stdio` to the server.
+- `wit-language-server.server.mode` controls how an override starts. In
+  `auto` mode (the default), `wit-lsp` and `wit-lsp.exe` run directly. All other
+  overrides receive the `language-server` subcommand, including `wit`, `wit-cli`,
+  renamed CLIs and wrappers. Choose `standalone` for a renamed server that
+  accepts `--stdio` directly, or `cli` to force the subcommand. Reload the
+  window after changing the path or mode.
+- `wit-language-server.server.extraEnv` supplies environment variables to the
+  server. Set `RUST_LOG` to `warn,wit_lsp::workspace_files=off,wit_lsp::transport=off`
+  to suppress workspace scan and read warnings and transport logs. Other
+  warnings, such as rejected edits, can still include paths. Use `RUST_LOG=off`
+  to disable tracing entirely.

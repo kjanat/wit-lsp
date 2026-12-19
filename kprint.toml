@@ -1,7 +1,12 @@
 #:schema https://dprint.kjanat.dev/schemas/v0.json
-#
+#:tombi toml-version = "v1.1.0"
 
-plugins  = ["npm:@dprint/json@0.25.2", "npm:dprint-plugin-yaml@0.6.0", "https://plugins.dprint.dev/kjanat/tombi-0.2.1.wasm"]
+plugins  = [
+  "npm:@dprint/json@0.28.3",
+  "npm:dprint-plugin-yaml@0.6.0",
+  "npm:@dprint/markdown@0.31.1",
+  "https://plugins.dprint.dev/kjanat/tombi-0.2.1.wasm",
+]
 excludes = [
   "**/*.snap",
   "**/*.snap.new",
@@ -16,8 +21,9 @@ excludes = [
   "Cargo.lock",
   "crates/wit-compiler/src/diagnostics/all.rs",
   "crates/wit-compiler/src/diagnostics/diagnostics.json",
-  "crates/wit-language-server/src/code_actions/all.rs",
+  "crates/wit-lsp/src/code_actions/all.rs",
   "public/**",
+  "**/LICENSE*"
 ]
 
 [json]

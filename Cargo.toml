@@ -7,8 +7,7 @@ members  = ["crates/*", "integration-tests"]
 authors    = ["Michael-F-Bryan <consulting@michaelfbryan.com>"]
 edition    = "2024"
 readme     = "README.md"
-homepage   = "https://github.com/Michael-F-Bryan/wit-lsp"
-repository = "https://github.com/Michael-F-Bryan/wit-lsp"
+repository = "https://github.com/kjanat/wit-lsp"
 license    = "MIT OR Apache-2.0"
 
 [workspace.dependencies]

@@ -2,7 +2,7 @@ mod support;
 
 use serde_json::{Value, json};
 use support::*;
-use wit_language_server::LanguageServerService;
+use wit_lsp::LanguageServerService;
 
 async fn start(server: &mut impl LanguageServerService, hierarchical: bool) {
     let result = request(
@@ -98,7 +98,7 @@ world app {
     include other-world;
 }
 "#;
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     start(&mut server, true).await;
     let uri = "file:///outline.wit";
     open(&mut server, uri, source).await;
@@ -153,7 +153,7 @@ world app {
 #[tokio::test]
 async fn symbol_ranges_use_utf16_and_follow_edits() {
     for newline in ["\n", "\r\n"] {
-        let (mut server, _socket) = wit_language_server::service();
+        let (mut server, _socket) = wit_lsp::service();
         start(&mut server, true).await;
         let uri = "file:///unicode.wit";
         let source = format!(
@@ -198,7 +198,7 @@ async fn clients_without_hierarchical_support_receive_flat_symbols() {
         json!({}),
         json!({"textDocument": {"documentSymbol": {"hierarchicalDocumentSymbolSupport": false}}}),
     ] {
-        let (mut server, _socket) = wit_language_server::service();
+        let (mut server, _socket) = wit_lsp::service();
         request(
             &mut server,
             "initialize",
@@ -231,7 +231,7 @@ async fn clients_without_hierarchical_support_receive_flat_symbols() {
 
 #[tokio::test]
 async fn empty_missing_and_incomplete_documents_are_handled() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     start(&mut server, true).await;
     let uri = "file:///editing.wit";
     assert_eq!(symbols(&mut server, uri).await, Value::Null);

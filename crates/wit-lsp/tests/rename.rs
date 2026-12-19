@@ -35,7 +35,7 @@ impl Source {
 }
 
 async fn verify(fixtures: &[(&str, &str)], new_name: &str, replacement: &str) {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     let caps = request(
         &mut server,
         "initialize",
@@ -232,7 +232,7 @@ async fn collisions_and_invalid_names_are_rejected_without_editing() {
         ),
         ("interface i { type |value = u32; }", " name "),
     ] {
-        let (mut server, mut socket) = wit_language_server::service();
+        let (mut server, mut socket) = wit_lsp::service();
         initialize(&mut server).await;
         let offset = source.find('|').unwrap();
         let source = source.replace('|', "");
@@ -248,7 +248,7 @@ async fn collisions_and_invalid_names_are_rejected_without_editing() {
 
 #[tokio::test]
 async fn preparation_rejects_non_symbols_and_unresolved_names() {
-    let (mut server, mut socket) = wit_language_server::service();
+    let (mut server, mut socket) = wit_lsp::service();
     initialize(&mut server).await;
     let source = "package example:test; interface i { type value = u32; type x = missing; }";
     let uri = "file:///types.wit";
@@ -290,7 +290,7 @@ async fn no_op_and_identifier_names_used_by_validation_are_supported() {
 #[tokio::test]
 async fn edits_use_current_versions_and_support_older_clients() {
     for versioned in [false, true] {
-        let (mut server, _socket) = wit_language_server::service();
+        let (mut server, _socket) = wit_lsp::service();
         request(
             &mut server,
             "initialize",
@@ -343,7 +343,7 @@ async fn inline_imports_follow_shared_alias_binding_rules() {
 
 #[tokio::test]
 async fn unrelated_existing_errors_do_not_block_rename() {
-    let (mut server, _socket) = wit_language_server::service();
+    let (mut server, _socket) = wit_lsp::service();
     initialize(&mut server).await;
     open(
         &mut server,
@@ -366,7 +366,7 @@ async fn unrelated_existing_errors_do_not_block_rename() {
 #[tokio::test]
 async fn invalid_name_explains_the_rule_and_success_sends_no_warning() {
     use futures::{FutureExt, StreamExt};
-    let (mut server, mut socket) = wit_language_server::service();
+    let (mut server, mut socket) = wit_lsp::service();
     initialize(&mut server).await;
     let uri = "file:///rename.wit";
     let source = "interface api { record source-reference { line: u32 } type reference = option<source-reference>; }";
@@ -391,7 +391,7 @@ async fn invalid_name_explains_the_rule_and_success_sends_no_warning() {
 
 #[tokio::test]
 async fn rejected_changes_block_rename_until_an_authoritative_save() {
-    let (mut server, mut socket) = wit_language_server::service();
+    let (mut server, mut socket) = wit_lsp::service();
     request(
         &mut server,
         "initialize",
@@ -438,7 +438,7 @@ async fn rejected_changes_block_rename_until_an_authoritative_save() {
 
 #[tokio::test]
 async fn stale_buffer_with_no_previous_references_blocks_workspace_rename() {
-    let (mut server, mut socket) = wit_language_server::service();
+    let (mut server, mut socket) = wit_lsp::service();
     initialize(&mut server).await;
     let a = "file:///types.wit";
     let b = "file:///consumer.wit";
