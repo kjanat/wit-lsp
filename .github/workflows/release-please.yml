@@ -147,13 +147,15 @@ jobs:
             const target = { ...context.repo, release_id: release.id };
             for (const file of files) {
               const name = path.basename(file);
-              const data = await fs.readFile(file);
               const existing = release.assets.find(asset => asset.name === name);
               if (existing) {
-                await github.rest.repos.deleteReleaseAsset({
-                  ...context.repo, asset_id: existing.id,
-                });
+                if (existing.state !== 'uploaded' || !existing.size) {
+                  throw new Error(`Inspect incomplete asset ${name} on ${tag} before retrying`);
+                }
+                core.info(`Keeping published asset ${name} on ${tag}`);
+                continue;
               }
+              const data = await fs.readFile(file);
               await github.rest.repos.uploadReleaseAsset({
                 ...target, name, data,
                 headers: { 'content-type': 'application/octet-stream', 'content-length': data.length },
