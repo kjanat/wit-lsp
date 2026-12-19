@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches:
-      - main
+      - master
 
 env:
   RUST_BACKTRACE: 1
@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   rust:
@@ -86,7 +86,9 @@ jobs:
 
   code-coverage:
     name: Code Coverage
-    if: github.repository_owner == 'Michael-F-Bryan'
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -98,16 +100,19 @@ jobs:
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
       - name: Generate Code Coverage
-        run: cargo llvm-cov --all-features --workspace --lcov --output-path lcov.info
+        run: cargo llvm-cov nextest --locked --all-features --workspace --lcov --output-path lcov.info
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v7
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
+          use_oidc: true
           files: lcov.info
+          disable_search: true
           fail_ci_if_error: true
 
   api-docs:
     name: Publish API Docs to GitHub Pages
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -124,7 +129,7 @@ jobs:
           RUST_LOG: debug
       - name: Upload Docs
         uses: JamesIves/github-pages-deploy-action@v4
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         with:
           branch: gh-pages
           folder: public

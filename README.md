@@ -1,7 +1,7 @@
 # wit-lsp
 
-[![Continuous Integration](https://github.com/Michael-F-Bryan/wit-lsp/actions/workflows/ci.yml/badge.svg)](https://github.com/Michael-F-Bryan/wit-lsp/actions/workflows/ci.yml)
-[![codecov](https://codecov.io/gh/Michael-F-Bryan/wit-lsp/graph/badge.svg?token=0HHP8EX5UY)](https://codecov.io/gh/Michael-F-Bryan/wit-lsp)
+[![Continuous Integration](https://github.com/kjanat/wit-lsp/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/kjanat/wit-lsp/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/kjanat/wit-lsp/branch/master/graph/badge.svg)](https://app.codecov.io/gh/kjanat/wit-lsp)
 
 ([API Docs][api-docs] | [Code Coverage][coverage] | [Error Code Index][error-codes])
 
@@ -105,10 +105,10 @@ conditions.
 The intent of this crate is to be free of soundness bugs. The developers will
 do their best to avoid them, and welcome help in analysing and fixing them.
 
-[api-docs]: https://michael-f-bryan.github.io/wit-lsp/crate-docs
-[coverage]: https://michael-f-bryan.github.io/wit-lsp/coverage
+[api-docs]: https://kjanat.github.io/wit-lsp/crate-docs
+[coverage]: https://kjanat.github.io/wit-lsp/coverage
 [crev]: https://github.com/crev-dev/cargo-crev
-[error-codes]: https://michael-f-bryan.github.io/wit-lsp/error-codes.html
+[error-codes]: https://kjanat.github.io/wit-lsp/error-codes.html
 [vscode-wit]: https://github.com/bytecodealliance/vscode-wit
 [wit]: https://github.com/WebAssembly/component-model/blob/main/design/mvp/WIT.md
 
