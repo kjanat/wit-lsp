@@ -11,7 +11,9 @@
 
 ## Setup
 
-- install the recommended extensions (amodio.tsl-problem-matcher, ms-vscode.extension-test-runner, and oxc.oxc-vscode)
+- Install the recommended extensions (`ms-vscode.extension-test-runner` and `oxc.oxc-vscode`).
+- Run `npm ci` in `plugins/vscode`. Use `npm run compile` for development or `npm run package` for a minified bundle with the release build of `wit-lsp`.
+- tsdown bundles the extension and uses tsrs to check types. Run `npm run lint` for Oxlint and `npm run test:launcher` for the launcher tests.
 
 ## Get up and running straight away
 
@@ -32,7 +34,7 @@
 ## Run tests
 
 - Install the [Extension Test Runner](https://marketplace.visualstudio.com/items?itemName=ms-vscode.extension-test-runner)
-- Run the "watch" task via the **Tasks: Run Task** command. Make sure this is running, or tests might not be discovered.
+- Run the `tasks: watch-tests` task via **Tasks: Run Task** to watch the extension and tests.
 - Open the Testing view from the activity bar and click the Run Test" button, or use the hotkey `Ctrl/Cmd + ; A`
 - See the output of the test result in the Test Results view.
 - Make changes to `src/test/extension.test.ts` or create new test files inside the `test` folder.

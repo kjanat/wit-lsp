@@ -6,7 +6,15 @@
 		{
 			"type": "npm",
 			"script": "watch",
-			"problemMatcher": ["$tsc-watch", "$ts-webpack-watch"],
+			"problemMatcher": {
+				"base": "$tsc",
+				"fileLocation": ["relative", "${workspaceFolder}/plugins/vscode"],
+				"background": {
+					"activeOnStart": true,
+					"beginsPattern": "Build start|changed, rebuilding",
+					"endsPattern": "Rebuilt in|Build complete|Build failed"
+				}
+			},
 			"isBackground": true,
 			"options": {
 				"cwd": "${workspaceFolder}/plugins/vscode"
@@ -36,7 +44,7 @@
 		},
 		{
 			"label": "tasks: watch-tests",
-			"dependsOn": ["npm: watch"],
+			"dependsOn": ["npm: watch", "npm: watch-tests"],
 			"problemMatcher": []
 		}
 	]
