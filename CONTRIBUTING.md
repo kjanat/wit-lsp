@@ -80,67 +80,68 @@ with the extension installed.
 ## Releasing
 
 [Release Please][release-please] updates the release PR on pushes to `master`
-using [Conventional Commits][conv]. Merging the release PR creates GitHub
-releases for the changed components.
+using [Conventional Commits][conv]. Merge that PR to release. The same
+Actions run creates the releases and passes their IDs, versions and commit
+SHAs to the build and publishing jobs. Pushing a tag starts no builds.
 
-Tags for `wit-lsp` and `wit-cli` build binary archives. Tags for `vscode-plugin`
-build VSIX packages. Each release includes downloads for Linux x86-64, macOS
-x86-64 and arm64, and Windows x86-64. The upload job verifies all four files
-before publishing the draft. Only the newest stable `wit-lsp` release is
-promoted to Latest. `wit-compiler` and `wit-syntax` have source releases.
+Each changed binary (`wit-lsp` or `wit-cli`) gets four archives. The VS Code
+extension gets four VSIX files. Both builds target Linux x86-64, macOS x86-64
+and arm64, and Windows x86-64. The uploader verifies all four files before
+publishing each draft. GitHub can create the tag at publication. Only the
+newest stable server is promoted to Latest. The compiler and syntax crates
+have source releases.
 
 GitHub Releases is the default destination. The `RELEASE_SETTINGS` Actions
 variable accepts a JSON object with any of `PUBLISH_GITHUB_RELEASES`,
 `PUBLISH_CRATES_IO`, `PUBLISH_VSCODE_MARKETPLACE` and `PUBLISH_OPEN_VSX`.
-Changing a setting does not replay a tag push.
+Turning off GitHub publication leaves drafts. Changing a setting does not
+start a release. For first-time Cargo publication, BeepBoop must authorize
+the crate operation on `refs/heads/master` in the `crates-io` environment.
 
 ### Recovering a release
 
-The maintainer handling the release should compare the tag and Actions run
-SHA with the merged release PR before retrying. Stop on a mismatch. Keep
-published tags in place and cut a corrected version. Restrict tag and draft
-writes to release maintainers and automation. Leave the draft and tag alone
-while a job runs because the uploader verifies and publishes in separate requests.
+Use **Re-run failed jobs** on the original Release Please run. For a full
+retry or to enable another destination, choose **Re-run all jobs**. The
+run reuses its `release-plan` artifact and existing platform artifacts.
+Missing builds use the recorded commit, even if `master` has moved.
+Keep the plan and the downloads until every destination is confirmed.
 
-Check each enabled destination in the tag run and on the destination itself.
-Keep the original archives and VSIX files until all uploads are confirmed.
-Use **Re-run failed jobs** to reuse them. If artifacts expired or a
-destination was skipped, use **Re-run all jobs** on the original tag run
-while it is available. If the run has expired, rebuild from the verified
-commit and publish only the missing destinations.
+If creation stopped before the plan was saved, retry the original run.
+The workflow checks for releases already created for that commit. Check
+each enabled destination separately. Only release maintainers and automation
+should edit drafts or tags. Avoid concurrent edits while the uploader
+verifies and publishes in separate requests.
 
-- **GitHub.** The uploader waits one minute for the draft. If it is still
-  missing, select the existing tag and choose **Save draft**. Leave it
-  unpublished and retry. The job fills gaps and verifies SHA-256 digests.
-  If a rebuild changed the bytes, remove only stale or incomplete files
-  from the draft and retry the upload with that build. Published releases
-  are read-only on retry. Missing or incorrect immutable downloads require
-  a new version. For `wit-compiler` and `wit-syntax`, verify the tag and
-  publish the source draft manually if GitHub publication was disabled.
-- **crates.io.** If the ten-minute wait expires, confirm that dependency
-  versions are indexed and approvals are complete before retrying. Check
-  the crate version even if token cleanup failed. A retry skips an existing
-  version. If cleanup failed or the job stopped early, the release maintainer
-  should check for unexpected uploads until the short-lived token expires.
+- **GitHub.** Retries fill gaps in drafts and verify SHA-256 digests. Remove
+  stale draft files manually if a rebuild changed their bytes. Published
+  releases are read-only on retry. Incorrect immutable downloads require a
+  new version. Publish deferred compiler and syntax drafts manually after
+  checking their commits.
+- **crates.io.** The matrix requests syntax, compiler, server and CLI in
+  dependency order, one at a time. If a dependency is unavailable, confirm
+  it is indexed before retrying. Existing versions are skipped. If cleanup
+  failed or the job stopped early, check for unexpected uploads until the
+  short-lived token expires.
 - **VS Code Marketplace and Open VSX.** Check all four targets independently
-  on each registry. Retry the missing destination with the same VSIX files.
-  The publishers skip duplicate versions.
+  on each registry. Retry with the same VSIX files. The publishers skip
+  duplicate versions.
 
 ### Testing release changes
 
-Use mocked GitHub and registry responses for these regression cases. Use
-the packaged VSIX and Cargo workspace metadata from the same commit.
+Use mocked GitHub and registry responses with the packaged VSIX and Cargo
+workspace metadata from the same commit.
 
-| Input                                                       | Expected result                                                                |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| No settings, then each of the 16 flag combinations          | Only GitHub runs by default. Each flag controls its destination independently. |
-| Existing tag on another commit, or tag moved during a build | Publication stops.                                                             |
-| Draft appears after three polls, or never appears           | Upload resumes, or fails after six waits with recovery instructions.           |
-| Partial draft, then a rebuild with different bytes          | Missing files upload. A digest mismatch leaves the draft unpublished.          |
-| Published release with one file missing or changed          | Retry fails without writing. Matching files pass.                              |
-| VSIX with a different publisher, name or version            | Publishing stops before any registry upload.                                   |
-| Cargo cannot resolve a transitive workspace crate           | Retry until indexed. An unrelated dependency error fails immediately.          |
-| Token revocation fails after upload                         | The job fails. Retrying skips the published version.                           |
+| Input                                              | Expected result                                                                |
+| -------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Ordinary push with no pending release              | Update the release PR without building packages.                               |
+| No settings, then each of the 16 flag combinations | Only GitHub runs by default. Each flag controls its destination independently. |
+| Both binaries and the extension released           | Eight archives and four VSIX files use the corresponding release SHAs.         |
+| Full retry after a partial build                   | Reuse the saved release IDs and build only missing targets.                    |
+| Draft without a Git tag, or tag pointing elsewhere | The draft can publish. A conflicting tag stops publication.                    |
+| Partial draft, then a rebuild with different bytes | Missing files upload. A digest mismatch leaves the draft unpublished.          |
+| Published release with one file missing or changed | Retry fails without writing. Matching files pass.                              |
+| VSIX with a different publisher, name or version   | Publishing stops before any registry upload.                                   |
+| Token revocation fails after upload                | The job fails. Retrying skips the published version.                           |
 
 [conv]: https://www.conventionalcommits.org/en/v1.0.0/
 [fast-rust-builds]: https://matklad.github.io/2021/09/04/fast-rust-builds.html
