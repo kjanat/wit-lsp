@@ -5,7 +5,6 @@ authors.workspace    = true
 edition.workspace    = true
 description          = "Strongly-typed wrappers around tree_sitter_wit's Concrete Syntax Tree"
 readme.workspace     = true
-homepage.workspace   = true
 repository.workspace = true
 license.workspace    = true
 publish              = false
