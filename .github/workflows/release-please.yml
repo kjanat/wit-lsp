@@ -3,7 +3,7 @@ name: Release Please
 on:
   push:
     branches: [master]
-    tags: ["wit-lsp-v*", "wit-cli-v*"]
+    tags: ["wit-lsp-v*", "wit-cli-v*", "vscode-plugin-v*"]
   repository_dispatch:
 
 permissions:
@@ -24,7 +24,7 @@ jobs:
       REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
     steps:
       - name: Install release-please
-        run: npm install --global release-please@17.13.0
+        run: npm install --global release-please@17.13.1
       - uses: kjanat/beepboop/actions/token@v1
         id: beepboop
         with:
@@ -39,11 +39,11 @@ jobs:
           --manifest-file=.github/release-please/manifest.json
           --token=/dev/stdin
           <<<"${GITHUB_TOKEN}"
-      - name: Publish the GitHub Release
+      - name: Create the release tags and drafts
         env: *token
         run: release-please github-release
           --debug
-          --prerelease
+          --draft=${{ vars.PUBLISH_GITHUB_RELEASES == 'false' }}
           --repo-url="${REPOSITORY_URL}"
           --config-file=.github/release-please/config.json
           --manifest-file=.github/release-please/manifest.json
@@ -52,7 +52,7 @@ jobs:
 
   publish-to-crates-io:
     name: Publish to crates.io (if necessary)
-    if: false
+    if: vars.PUBLISH_CRATES_IO == 'true'
     runs-on: ubuntu-latest
     needs: release
     concurrency: release-please-publish-crates-io
@@ -72,10 +72,12 @@ jobs:
   build-binary-artifacts:
     name: Build ${{ github.ref_name }} (${{ matrix.target }})
     if: >-
-      github.repository_owner == 'kjanat' &&
+      github.repository_owner == 'kjanat' && !github.event.deleted &&
       (startsWith(github.ref, 'refs/tags/wit-lsp-v') || startsWith(github.ref, 'refs/tags/wit-cli-v'))
     runs-on: ${{ matrix.runner }}
     cache-mode: write-only
+    outputs:
+      count: ${{ strategy.job-total }}
     defaults:
       run:
         shell: bash
@@ -119,10 +121,15 @@ jobs:
           if-no-files-found: error
 
   upload-binary-artifacts:
-    name: Attach archives to the ${{ github.ref_name }} release
+    name: Publish ${{ github.ref_name }} on GitHub
+    if: vars.PUBLISH_GITHUB_RELEASES != 'false'
+    concurrency:
+      group: ${{ case(startsWith(github.ref, 'refs/tags/wit-lsp-v'), 'publish-wit-lsp', github.ref) }}
+      queue: max
     needs: build-binary-artifacts
     env:
       BINARY: *binary
+      COUNT: ${{ needs.build-binary-artifacts.outputs.count }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -133,7 +140,7 @@ jobs:
           merge-multiple: true
           path: archives
       - uses: actions/github-script@v9
-        name: Attach binary archives to the release
+        name: Attach archives and publish the draft
         env:
           ASSET_GLOB: archives/${{ env.BINARY }}-*
           MARK_LATEST: ${{ env.BINARY == 'wit-lsp' }}
@@ -144,38 +151,63 @@ jobs:
             const tag = process.env.GITHUB_REF_NAME;
             const globber = await glob.create(process.env.ASSET_GLOB);
             const files = await globber.glob();
-            if (!files.length) throw new Error(`No assets matched ${process.env.ASSET_GLOB}`);
+            if (!files.length || files.length !== Number(process.env.COUNT)) {
+              throw new Error(`Expected ${process.env.COUNT} files for ${tag}, found ${files.length}`);
+            }
 
-            const { data: release } = await github.rest.repos.getReleaseByTag({
-              ...context.repo, tag,
-            });
+            // Drafts are visible to writers through listReleases.
+            const { repos } = github.rest;
+            const releases = await github.paginate(repos.listReleases, { ...context.repo, per_page: 100 });
+            const release = releases.find(r => r.tag_name === tag);
+            if (!release) throw new Error(`No release for ${tag}`);
+            if (!release.draft) return core.info(`${tag} is already published`);
+
             const target = { ...context.repo, release_id: release.id };
+            const { hash } = require('node:crypto');
+            const digests = new Map();
             for (const file of files) {
               const name = path.basename(file);
-              const existing = release.assets.find(asset => asset.name === name);
-              if (existing) {
-                if (existing.state !== 'uploaded' || !existing.size) {
-                  throw new Error(`Inspect incomplete asset ${name} on ${tag} before retrying`);
-                }
-                core.info(`Keeping published asset ${name} on ${tag}`);
-                continue;
-              }
               const data = await fs.readFile(file);
-              await github.rest.repos.uploadReleaseAsset({
-                ...target, name, data,
-                headers: { 'content-type': 'application/octet-stream', 'content-length': data.length },
-              });
-            }
-            if (process.env.MARK_LATEST === 'true' && !release.prerelease && !release.draft) {
-              await github.rest.repos.updateRelease({ ...target, make_latest: 'true' });
+              digests.set(name, 'sha256:' + hash('sha256', data));
+              if (!release.assets.some(asset => asset.name === name)) {
+                await repos.uploadReleaseAsset({
+                  ...target, name, data,
+                  headers: { 'content-type': 'application/octet-stream', 'content-length': data.length },
+                });
+              }
             }
 
-  publish-vscode-plugin:
-    name: Publish the VS Code plugin (${{ matrix.target }})
-    if: false
-    # startsWith(github.ref, 'refs/tags/vscode-plugin-v') && github.repository_owner == 'kjanat'
-    permissions:
-      contents: write
+            // Verify new and previously uploaded assets before publication locks them.
+            const { data: draft } = await repos.getRelease(target);
+            if (!draft.draft || draft.tag_name !== tag || draft.assets.length !== files.length ||
+                draft.assets.some(a => a.state !== 'uploaded' || !a.size || a.digest !== digests.get(a.name))) {
+              throw new Error(`Check the draft assets for ${tag}`);
+            }
+
+            let latest = false;
+            const prefix = process.env.BINARY + '-v';
+            const stable = name => name.startsWith(prefix) && /^\d+\.\d+\.\d+$/.test(name.slice(prefix.length));
+            if (process.env.MARK_LATEST === 'true' && stable(tag) && !draft.prerelease) {
+              try {
+                const { data: current } = await repos.getLatestRelease(context.repo);
+                latest = stable(current.tag_name) &&
+                  tag.localeCompare(current.tag_name, 'en', { numeric: true }) > 0;
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                latest = true;
+              }
+            }
+            const { data: commit } = await repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
+            if (commit.sha !== context.sha) throw new Error(`${tag} moved during the build`);
+            await repos.updateRelease({ ...target, draft: false, make_latest: String(latest) });
+
+  build-vscode-plugin:
+    name: Package the VS Code plugin (${{ matrix.target }})
+    if: >-
+      github.repository_owner == 'kjanat' && !github.event.deleted &&
+      startsWith(github.ref, 'refs/tags/vscode-plugin-v')
+    outputs:
+      count: ${{ strategy.job-total }}
     runs-on: ${{ matrix.runner }}
     cache-mode: write-only
     strategy:
@@ -183,21 +215,32 @@ jobs:
         include:
           - runner: ubuntu-latest
             target: linux-x64
+            rust: x86_64-unknown-linux-gnu
           - runner: macos-latest
             target: darwin-x64
+            rust: x86_64-apple-darwin
           - runner: macos-latest
             target: darwin-arm64
+            rust: aarch64-apple-darwin
           - runner: windows-latest
             target: win32-x64
+            rust: x86_64-pc-windows-msvc
+    env:
+      CARGO_BUILD_TARGET: ${{ matrix.rust }}
     defaults:
       run:
         working-directory: plugins/vscode
         shell: bash
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - run: rustup install --no-self-update
+      - run: rustup target add "$CARGO_BUILD_TARGET"
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.rust }}
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -206,16 +249,57 @@ jobs:
           cache-dependency-path: plugins/vscode/package-lock.json
       - name: Install JavaScript Dependencies
         run: npm ci
-      - name: Build
-        run: npm run package
       - name: Package
-        run: npx @vscode/vsce package --no-update-package-json --target='${{ matrix.target }}'
+        run: npx --yes @vscode/vsce@4.1.1 package --no-update-package-json --target="${{ matrix.target }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vsix-${{ matrix.target }}
+          path: plugins/vscode/*.vsix
+          if-no-files-found: error
+
+  upload-vscode-artifacts:
+    name: Publish ${{ github.ref_name }} on GitHub
+    needs: build-vscode-plugin
+    if: vars.PUBLISH_GITHUB_RELEASES != 'false'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - &downloadVsix
+        uses: actions/download-artifact@v8
+        with:
+          pattern: vsix-*
+          merge-multiple: true
+          path: packages
       - uses: actions/github-script@v9
-        name: Attach the VSIX to the release
         env:
-          ASSET_GLOB: plugins/vscode/*.vsix
+          ASSET_GLOB: packages/*.vsix
+          COUNT: ${{ needs.build-vscode-plugin.outputs.count }}
         with: *uploadAssets
-      - name: Publish
-        run: npx @vscode/vsce publish --no-update-package-json --target='${{ matrix.target }}'
+
+  publish-vscode-plugin:
+    name: Publish to VS Code Marketplace
+    needs: build-vscode-plugin
+    if: vars.PUBLISH_VSCODE_MARKETPLACE == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - *downloadVsix
+      - &setupNode
+        uses: actions/setup-node@v7
+        with:
+          node-version: latest
+      - run: npx --yes @vscode/vsce@4.1.1 publish --skip-duplicate --packagePath packages/*.vsix
         env:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
+
+  publish-open-vsx:
+    name: Publish to Open VSX
+    needs: build-vscode-plugin
+    if: vars.PUBLISH_OPEN_VSX == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - *downloadVsix
+      - *setupNode
+      - run: npx --yes ovsx@1.5.0 publish --skip-duplicate --packagePath packages/*.vsix
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
