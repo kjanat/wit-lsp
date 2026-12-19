@@ -83,15 +83,16 @@ with the extension installed.
 using [Conventional Commits][conv]. Merging the release PR creates GitHub
 releases for the changed components.
 
-Pushing a `wit-lsp-v*` tag builds the standalone server for Linux x86-64,
-macOS x86-64 and arm64, and Windows x86-64. The matching GitHub release must
+Pushing a `wit-lsp-v*` tag builds the standalone server. A `wit-cli-v*` tag
+builds the CLI. Each tag produces four archives for Linux x86-64, macOS x86-64
+and arm64, and Windows x86-64. The matching GitHub release must
 exist when the upload job starts after all four builds pass. If you pushed
 the tag manually and the upload failed because the release was missing,
 create a GitHub release for the existing tag, then choose **Re-run failed jobs**
 in the Actions run. Retries keep published archives and upload missing ones.
 
-Prereleases are never promoted to latest. Publishing to crates.io and the
-VS Code Marketplace remains disabled.
+Only stable `wit-lsp` releases are promoted to latest by the upload job.
+Publishing to crates.io and the VS Code Marketplace remains disabled.
 
 [conv]: https://www.conventionalcommits.org/en/v1.0.0/
 [fast-rust-builds]: https://matklad.github.io/2021/09/04/fast-rust-builds.html
