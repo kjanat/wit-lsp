@@ -82,9 +82,17 @@ jobs:
                 '.github/release-please/config.json', '.github/release-please/manifest.json',
                 { draft: process.env.PUBLISH_GITHUB_RELEASES?.toLowerCase() === 'false' });
               const pending = await manifest.buildReleases();
+              if (!pending.length && !retry) {
+                await manifest.createPullRequests();
+                return [];
+              }
+
+              // Pending releases can include drafts created by an earlier master run.
+              const existing = await github.paginate(github.rest.repos.listReleases, {
+                ...context.repo, per_page: 100,
+                headers: { authorization: `Bearer ${process.env.APP_TOKEN}` },
+              });
               // Recover a run interrupted after creation but before the plan upload.
-              const existing = retry
-                ? await github.paginate(github.rest.repos.listReleases, { ...context.repo, per_page: 100 }) : [];
               if (retry && !pending.some(r => r.sha === context.sha)) {
                 const versions = await client.getFileJson('.github/release-please/manifest.json', context.sha);
                 const recovered = [];
@@ -109,12 +117,14 @@ jobs:
               }
 
               // A previous attempt can stop between two releases of the same PR.
-              if (retry) {
+              if (existing.length) {
                 const create = client.createRelease.bind(client);
                 client.createRelease = (r, opts) => {
                   const tagName = r.tag.toString();
-                  const found = existing.find(e => e.tag_name === tagName && e.target_commitish === r.sha);
-                  return found ? { id: found.id, tagName, sha: r.sha, url: found.html_url } : create(r, opts);
+                  const found = existing.find(e => e.tag_name === tagName);
+                  if (!found) return create(r, opts);
+                  if (found.target_commitish !== r.sha) throw new Error(`Conflicting release for ${tagName}`);
+                  return { id: found.id, tagName, sha: r.sha, url: found.html_url };
                 };
               }
               const releases = await manifest.createReleases();
