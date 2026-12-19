@@ -504,21 +504,26 @@ async fn root_uri_fallback_and_non_file_documents_work() {
     }
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[tokio::test]
 async fn discovery_and_watcher_events_do_not_follow_symlinks() {
-    use std::os::unix::fs::symlink;
+    #[cfg(unix)]
+    use std::os::unix::fs::{symlink as symlink_dir, symlink as symlink_file};
+    #[cfg(windows)]
+    use std::os::windows::fs::{symlink_dir, symlink_file};
+
     let files = Files::new();
     let external = Files::new();
     let source = "interface i { type value = u32; }";
     external.write("types.wit", source);
-    symlink(&external.0, files.0.join("linked")).unwrap();
-    symlink(external.0.join("types.wit"), files.0.join("linked.wit")).unwrap();
-    symlink(&files.0, files.0.join("cycle")).unwrap();
+    symlink_dir(&external.0, files.0.join("linked")).unwrap();
+    symlink_file(external.0.join("types.wit"), files.0.join("linked.wit")).unwrap();
+    symlink_dir(&files.0, files.0.join("cycle")).unwrap();
     let (mut server, _socket) = wit_lsp::service();
     start(&mut server, json!([files.folder("")])).await;
     for name in ["linked/types.wit", "linked.wit", "cycle/linked.wit"] {
         let uri = files.uri(name);
+        assert_eq!(hover(&mut server, &uri, source, "value").await, Value::Null);
         watched(&mut server, &uri, 1).await;
         assert_eq!(hover(&mut server, &uri, source, "value").await, Value::Null);
     }
