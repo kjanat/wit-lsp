@@ -1,3 +1,5 @@
+import { win32 } from "node:path";
+
 export interface Config {
     server: ServerConfig;
     checkOnSave: boolean;
@@ -11,5 +13,11 @@ export interface ServerConfig {
     /**
      * The server binary to use.
      */
-    path?: string;
+    path?: string | null;
 };
+
+// win32.basename handles both separator styles, including Windows overrides.
+export function serverArgs(executable: string): string[] {
+    const name = win32.basename(executable).toLowerCase();
+    return /^wit(?:-cli)?(?:\.exe)?$/.test(name) ? ["language-server"] : [];
+}

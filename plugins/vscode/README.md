@@ -1,15 +1,14 @@
-# The WIT Language Server
+# WIT Language Server
 
-## Features
+Open a WIT file to start the bundled `wit-lsp` server over stdio.
 
-Describe specific features of your extension including screenshots of your extension in action. Image paths are relative to this README file.
+## Extension settings
 
-For example if there is an image subfolder under your extension project workspace:
-
-\!\[feature X\]\(images/feature-x.png\)
-
-> Tip: Many popular extensions utilize animations. This is an excellent way to show off your extension! We recommend short, focused animations that are easy to follow.
-
-## Extension Settings
-
-> TODO: Document the settings
+- `wit-language-server.server.path` overrides the bundled executable. Clear it
+  to use the bundled server or set it to the full path of a standalone
+  `wit-lsp` binary. For `wit` and `wit-cli` (including `.exe`), the extension
+  adds the `language-server` subcommand. Custom wrappers must accept `--stdio`.
+  Reload the window after changing the path.
+- `wit-language-server.server.extraEnv` supplies environment variables to the
+  server. To suppress workspace paths and socket addresses in logs, set
+  `RUST_LOG` to `warn,wit_lsp::workspace_files=off,wit_lsp::transport=off`.

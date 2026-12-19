@@ -20,6 +20,7 @@
     "watch": "webpack --watch",
     "package": "webpack --mode production --devtool hidden-source-map",
     "compile-tests": "tsc -p . --outDir out",
+    "test:launcher": "npm run compile-tests && node --test out/test/launcher.js",
     "watch-tests": "tsc -p . -w --outDir out",
     "pretest": "npm run compile-tests && npm run compile && npm run lint",
     "lint": "eslint src --ext ts",
@@ -81,22 +82,15 @@
         "wit-language-server.server.extraEnv": {
           "scope": "resource",
           "type": "object",
-          "patternProperties": {
-            ".+": {
-              "type": "string"
-            },
-            "default": {},
-            "markdownDescription": "Extra environment variables that will be passed to the wit-lsp executable. Useful for passing e.g. `RUST_LOG` for debugging."
-          },
-          "wit-language-server.server.path": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "scope": "machine-overridable",
-            "default": null,
-            "markdownDescription": "Path to the wit-lsp executable (points to bundled binary by default)."
-          }
+          "additionalProperties": { "type": "string" },
+          "default": {},
+          "markdownDescription": "Extra environment variables for the server, such as `RUST_LOG`."
+        },
+        "wit-language-server.server.path": {
+          "type": ["string", "null"],
+          "scope": "machine-overridable",
+          "default": null,
+          "markdownDescription": "Path to a standalone `wit-lsp` executable. Clear to use the bundled server. For `wit` and `wit-cli`, the extension adds the `language-server` subcommand."
         }
       }
     }

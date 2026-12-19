@@ -38,7 +38,7 @@ export async function activate(context: ExtensionContext) {
 
 	await client.start();
 
-	if (context.extensionMode != ExtensionMode.Production) {
+	if (context.extensionMode !== ExtensionMode.Production) {
 		await commands.executeCommand('workbench.action.toggleDevTools');
 	}
 }

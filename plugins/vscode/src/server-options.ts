@@ -4,9 +4,9 @@ import { ExtensionContext, ExtensionMode } from "vscode";
 import { Executable, TransportKind } from "vscode-languageclient/node";
 import { platform } from "process";
 
-import { ServerConfig } from "./config";
+import { ServerConfig, serverArgs } from "./config";
 
-const exeSuffix = platform == "win32" ? ".exe" : "";
+const exeSuffix = platform === "win32" ? ".exe" : "";
 
 /**
  * Load the configuration for starting the server executable.
@@ -33,6 +33,7 @@ export async function loadServerOptions(
 
             return {
                 command: exePath,
+                args: serverArgs(exePath),
                 options: { env },
                 transport: TransportKind.stdio,
             };
@@ -67,7 +68,7 @@ export async function loadServerOptions(
                     options,
                 };
             } else if (config?.path) {
-                return { command: config.path, transport, options };
+                return { command: config.path, args: serverArgs(config.path), transport, options };
             } else {
                 throw new Error(
                     `Unable to locate the project's root directory relative to "${context.extensionPath}" and the "wit-language-server.server.path" setting isn't set.`,
@@ -96,7 +97,7 @@ async function lspCargoToml(
         }
 
         dir = path.dirname(dir);
-    } while (dir && path.dirname(dir) != dir);
+    } while (dir && path.dirname(dir) !== dir);
 }
 
 async function exists(path: string): Promise<boolean> {
