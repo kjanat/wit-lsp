@@ -271,10 +271,10 @@ jobs:
     steps: *publishCrate
 
   build-binary-artifacts:
-    name: Build ${{ matrix.release.tag }} (${{ matrix.target }})
+    name: Build ${{ matrix.release.tag }} (${{ matrix.platform.rust }})
     needs: release
     if: needs.release.outputs.binaries != '[]'
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.platform.runner }}
     cache-mode: write-only
     defaults:
       run:
@@ -283,22 +283,25 @@ jobs:
       fail-fast: false
       matrix:
         release: ${{ fromJSON(needs.release.outputs.binaries) }}
-        target: [x86_64-unknown-linux-gnu, x86_64-apple-darwin, aarch64-apple-darwin, x86_64-pc-windows-msvc]
-        include:
-          - target: x86_64-unknown-linux-gnu
-            runner: ubuntu-latest
-          - target: x86_64-apple-darwin
-            runner: macos-latest
-          - target: aarch64-apple-darwin
-            runner: macos-latest
-          - target: x86_64-pc-windows-msvc
-            runner: windows-latest
+        platform: &platforms
+          - runner: ubuntu-latest
+            target: linux-x64
+            rust: x86_64-unknown-linux-gnu
+          - runner: macos-26-intel
+            target: darwin-x64
+            rust: x86_64-apple-darwin
+          - runner: macos-26
+            target: darwin-arm64
+            rust: aarch64-apple-darwin
+          - runner: windows-latest
+            target: win32-x64
+            rust: x86_64-pc-windows-msvc
     env:
       BINARY: ${{ matrix.release.component }}
-      target: ${{ matrix.target }}
+      target: ${{ matrix.platform.rust }}
     steps:
       - uses: actions/checkout@v7
-        if: &buildBinary "!contains(fromJSON(needs.release.outputs.artifacts), format('{0}-{1}', env.BINARY, matrix.target))"
+        if: &buildBinary "!contains(fromJSON(needs.release.outputs.artifacts), format('{0}-{1}', env.BINARY, matrix.platform.rust))"
         with: { ref: "${{ matrix.release.sha }}", persist-credentials: false }
       - run: rustup install --no-self-update
         if: *buildBinary
@@ -306,7 +309,7 @@ jobs:
         if: *buildBinary
       - uses: Swatinem/rust-cache@v2
         if: *buildBinary
-        with: { key: "${{ matrix.target }}" }
+        with: { key: "${{ matrix.platform.rust }}" }
       - name: Compile
         if: *buildBinary
         run: cargo build --locked --profile dist
@@ -328,8 +331,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: *buildBinary
         with:
-          name: ${{ env.BINARY }}-${{ matrix.target }}
-          path: target/distrib/${{ env.BINARY }}-${{ matrix.target }}.*
+          name: ${{ env.BINARY }}-${{ matrix.platform.rust }}
+          path: target/distrib/${{ env.BINARY }}-${{ matrix.platform.rust }}.*
           if-no-files-found: error
 
   upload-binary-artifacts:
@@ -436,19 +439,7 @@ jobs:
     cache-mode: write-only
     strategy:
       matrix:
-        include:
-          - runner: ubuntu-latest
-            target: linux-x64
-            rust: x86_64-unknown-linux-gnu
-          - runner: macos-latest
-            target: darwin-x64
-            rust: x86_64-apple-darwin
-          - runner: macos-latest
-            target: darwin-arm64
-            rust: aarch64-apple-darwin
-          - runner: windows-latest
-            target: win32-x64
-            rust: x86_64-pc-windows-msvc
+        include: *platforms
     env:
       ${{ insert }}: ${{ matrix }}
       CARGO_BUILD_TARGET: ${{ matrix.rust }}
