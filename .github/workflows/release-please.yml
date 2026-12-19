@@ -27,35 +27,31 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
     steps:
       - name: Install release-please
-        run: npm install --global "release-please@$RELEASE_PLEASE_VERSION"
+        run: npm i -g '${{ format('release-please@{0}', env.RELEASE_PLEASE_VERSION) }}'
       - uses: kjanat/beepboop/actions/token@v1
         id: beepboop
         with:
           permission-contents: write
           permission-pull-requests: write
       - name: Update the Release PR
-        env: &token { GITHUB_TOKEN: "${{ steps.beepboop.outputs.token }}" }
         run: release-please release-pr
           --debug
-          --repo-url="${REPOSITORY_URL}"
+          --repo-url='${{ github.repositoryUrl }}'
           --config-file=.github/release-please/config.json
           --manifest-file=.github/release-please/manifest.json
           --token=/dev/stdin
-          <<<"${GITHUB_TOKEN}"
+          <<<'${{ steps.beepboop.outputs.token }}'
       - name: Create the release tags and drafts
-        env: *token
         run: release-please github-release
           --debug
           --draft=${{ env.PUBLISH_GITHUB_RELEASES == 'false' }}
-          --repo-url="${REPOSITORY_URL}"
+          --repo-url='${{ github.repositoryUrl }}'
           --config-file=.github/release-please/config.json
           --manifest-file=.github/release-please/manifest.json
           --token=/dev/stdin
-          <<<"${GITHUB_TOKEN}"
+          <<<'${{ steps.beepboop.outputs.token }}'
 
   publish-to-crates-io:
     name: Publish ${{ github.ref_name }} to crates.io
@@ -71,8 +67,7 @@ jobs:
     cache-mode: write-only
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - run: rustup install --no-self-update
       - uses: Swatinem/rust-cache@v2
       - name: Publish the tagged crate
@@ -182,30 +177,30 @@ jobs:
             target: x86_64-pc-windows-msvc
     env:
       BINARY: &binary ${{ case(startsWith(github.ref, 'refs/tags/wit-cli-v'), 'wit-cli', 'wit-lsp') }}
-      TARGET: ${{ matrix.target }}
+      ${{ insert }}: ${{ matrix }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - run: rustup install --no-self-update
-      - run: rustup target add "$TARGET"
+      - run: rustup target add '${{ env.target }}'
       - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.target }}
+        with: { key: '${{ matrix.target }}' }
       - name: Compile
-        run: cargo build --locked --profile dist --package "$BINARY" --bin "$BINARY" --target "$TARGET"
+        run: cargo build --locked --profile dist
+          --package '${{ env.BINARY }}'
+          --bin '${{ env.BINARY }}'
+          --target '${{ env.target }}'
       - name: Package binary and licenses
         env:
-          ARCHIVE: target/distrib/${{ env.BINARY }}-${{ env.TARGET }}
-          DIST: target/${{ env.TARGET }}/dist
+          ARCHIVE: target/distrib/${{ env.BINARY }}-${{ env.target }}
+          DIST: target/${{ env.target }}/dist
           command: >-
+            mkdir -p target/distrib;
             ${{ case(runner.os == 'Windows',
-              'python -m zipfile -c "$ARCHIVE.zip" "$DIST/$BINARY.exe" LICENSE_APACHE.md LICENSE_MIT.md',
-              'tar -czf "$ARCHIVE.tar.gz" LICENSE_APACHE.md LICENSE_MIT.md -C "$DIST" "$BINARY"'
+              'python -m zipfile -c "${ARCHIVE}.zip" "${DIST}/${BINARY}.exe" LICENSE_APACHE.md LICENSE_MIT.md',
+              'tar -czf "${ARCHIVE}.tar.gz" LICENSE_APACHE.md LICENSE_MIT.md -C "${DIST}" "${BINARY}"'
             ) }}
-        run: |
-          mkdir -p target/distrib
-          ${{ env.command }}
+        run: ${{ env.command }}
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.BINARY }}-${{ matrix.target }}
@@ -221,7 +216,7 @@ jobs:
     needs: build-binary-artifacts
     env:
       BINARY: *binary
-      COUNT: ${{ needs.build-binary-artifacts.outputs.count }}
+      ${{ insert }}: ${{ needs.build-binary-artifacts.outputs }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -243,8 +238,8 @@ jobs:
             const tag = process.env.GITHUB_REF_NAME;
             const globber = await glob.create(process.env.ASSET_GLOB);
             const files = await globber.glob();
-            if (!files.length || files.length !== Number(process.env.COUNT)) {
-              throw new Error(`Expected ${process.env.COUNT} files for ${tag}, found ${files.length}`);
+            if (!files.length || files.length !== Number(process.env.count)) {
+              throw new Error(`Expected ${process.env.count} files for ${tag}, found ${files.length}`);
             }
 
             // Drafts are visible to writers through listReleases.
@@ -314,21 +309,19 @@ jobs:
             target: win32-x64
             rust: x86_64-pc-windows-msvc
     env:
-      CARGO_BUILD_TARGET: ${{ matrix.rust }}
+      ${{ insert }}: ${{ matrix }}
     defaults:
       run:
         working-directory: plugins/vscode
         shell: bash
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - run: rustup install --no-self-update
-      - run: rustup target add "$CARGO_BUILD_TARGET"
+      - run: rustup target add '${{ env.rust }}'
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.rust }}
+        with: { key: "${{ env.rust }}" }
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -338,7 +331,7 @@ jobs:
       - name: Install JavaScript Dependencies
         run: npm ci
       - name: Package
-        run: npx --yes "@vscode/vsce@$VSCE_VERSION" package --no-update-package-json --target="${{ matrix.target }}"
+        run: npx --yes '@vscode/vsce@${{ env.VSCE_VERSION }}' package --no-update-package-json --target='${{ env.target }}'
       - uses: actions/upload-artifact@v7
         with:
           name: vsix-${{ matrix.target }}
@@ -362,7 +355,7 @@ jobs:
       - uses: actions/github-script@v9
         env:
           ASSET_GLOB: packages/*.vsix
-          COUNT: ${{ needs.build-vscode-plugin.outputs.count }}
+          ${{ insert }}: ${{ needs.build-vscode-plugin.outputs }}
         with: *uploadAssets
 
   publish-vscode-plugin:
@@ -376,9 +369,8 @@ jobs:
       - *downloadVsix
       - &setupNode
         uses: actions/setup-node@v7
-        with:
-          node-version: latest
-      - run: npx --yes "@vscode/vsce@$VSCE_VERSION" publish --oidc --skip-duplicate --packagePath packages/*.vsix
+        with: { node-version: latest }
+      - run: npx -y '@vscode/vsce@${{ env.VSCE_VERSION }}' publish --oidc --skip-duplicate --packagePath packages/*.vsix
 
   publish-open-vsx:
     name: Publish to Open VSX
@@ -390,4 +382,4 @@ jobs:
     steps:
       - *downloadVsix
       - *setupNode
-      - run: npx --yes "ovsx@$OVSX_VERSION" publish --trusted-publishing --skip-duplicate --packagePath packages/*.vsix
+      - run: npx -y 'ovsx@${{ env.OVSX_VERSION }}' publish --trusted-publishing --skip-duplicate --packagePath packages/*.vsix
