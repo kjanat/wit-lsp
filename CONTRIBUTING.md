@@ -89,15 +89,58 @@ x86-64 and arm64, and Windows x86-64. The upload job verifies all four files
 before publishing the draft. Only the newest stable `wit-lsp` release is
 promoted to Latest. `wit-compiler` and `wit-syntax` have source releases.
 
-If the upload job cannot find a release, select the existing tag on GitHub
-and choose **Save draft**. Leave the draft unpublished and select
-**Re-run failed jobs** in Actions. The retry uploads missing files to the
-draft and checks each file's SHA-256 digest against the build artifacts.
-For a published release the retry only verifies the files. If an immutable
-release has missing or incorrect files, release a new version.
+GitHub Releases is the default destination. The `RELEASE_SETTINGS` Actions
+variable accepts a JSON object with any of `PUBLISH_GITHUB_RELEASES`,
+`PUBLISH_CRATES_IO`, `PUBLISH_VSCODE_MARKETPLACE` and `PUBLISH_OPEN_VSX`.
+Changing a setting does not replay a tag push.
 
-By default, only GitHub Releases is enabled. The `RELEASE_SETTINGS` Actions
-variable can also enable crates.io, the VS Code Marketplace and Open VSX.
+### Recovering a release
+
+The maintainer handling the release should compare the tag and Actions run
+SHA with the merged release PR before retrying. Stop on a mismatch. Keep
+published tags in place and cut a corrected version. Restrict tag and draft
+writes to release maintainers and automation. Leave the draft and tag alone
+while a job runs because the uploader verifies and publishes in separate requests.
+
+Check each enabled destination in the tag run and on the destination itself.
+Keep the original archives and VSIX files until all uploads are confirmed.
+Use **Re-run failed jobs** to reuse them. If artifacts expired or a
+destination was skipped, use **Re-run all jobs** on the original tag run
+while it is available. If the run has expired, rebuild from the verified
+commit and publish only the missing destinations.
+
+- **GitHub.** The uploader waits one minute for the draft. If it is still
+  missing, select the existing tag and choose **Save draft**. Leave it
+  unpublished and retry. The job fills gaps and verifies SHA-256 digests.
+  If a rebuild changed the bytes, remove only stale or incomplete files
+  from the draft and retry the upload with that build. Published releases
+  are read-only on retry. Missing or incorrect immutable downloads require
+  a new version. For `wit-compiler` and `wit-syntax`, verify the tag and
+  publish the source draft manually if GitHub publication was disabled.
+- **crates.io.** If the ten-minute wait expires, confirm that dependency
+  versions are indexed and approvals are complete before retrying. Check
+  the crate version even if token cleanup failed. A retry skips an existing
+  version. If cleanup failed or the job stopped early, the release maintainer
+  should check for unexpected uploads until the short-lived token expires.
+- **VS Code Marketplace and Open VSX.** Check all four targets independently
+  on each registry. Retry the missing destination with the same VSIX files.
+  The publishers skip duplicate versions.
+
+### Testing release changes
+
+Use mocked GitHub and registry responses for these regression cases. Use
+the packaged VSIX and Cargo workspace metadata from the same commit.
+
+| Input | Expected result |
+| --- | --- |
+| No settings, then each of the 16 flag combinations | Only GitHub runs by default. Each flag controls its destination independently. |
+| Existing tag on another commit, or tag moved during a build | Publication stops. |
+| Draft appears after three polls, or never appears | Upload resumes, or fails after six waits with recovery instructions. |
+| Partial draft, then a rebuild with different bytes | Missing files upload. A digest mismatch leaves the draft unpublished. |
+| Published release with one file missing or changed | Retry fails without writing. Matching files pass. |
+| VSIX with a different publisher, name or version | Publishing stops before any registry upload. |
+| Cargo cannot resolve a transitive workspace crate | Retry until indexed. An unrelated dependency error fails immediately. |
+| Token revocation fails after upload | The job fails. Retrying skips the published version. |
 
 [conv]: https://www.conventionalcommits.org/en/v1.0.0/
 [fast-rust-builds]: https://matklad.github.io/2021/09/04/fast-rust-builds.html
