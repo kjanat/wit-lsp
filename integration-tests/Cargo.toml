@@ -1,6 +1,6 @@
 [package]
 name                 = "integration-tests"
-version              = "0.1.0"
+version              = "0.1.1"
 authors.workspace    = true
 edition.workspace    = true
 readme.workspace     = true
@@ -21,7 +21,7 @@ color-eyre         = { workspace = true }
 im                 = { workspace = true }
 libtest-mimic      = { workspace = true }
 tracing            = { workspace = true }
-wit-compiler       = { path = "../crates/wit-compiler", version = "0.2.0" }
+wit-compiler       = { path = "../crates/wit-compiler", version = "0.3.0" }
 
 [dev-dependencies]
 clap               = { workspace = true }
