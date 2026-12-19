@@ -81,14 +81,15 @@ jobs:
         with:
           result-encoding: string
           script: |
-            const { execFileSync } = require('node:child_process');
+            const { setTimeout: sleep } = require('node:timers/promises');
             const env = { ...process.env };
             delete env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
             delete env.ACTIONS_ID_TOKEN_REQUEST_URL;
             delete env.CARGO_REGISTRY_TOKEN;
 
-            const { packages } = JSON.parse(execFileSync('cargo',
-              ['metadata', '--locked', '--no-deps', '--format-version', '1'], { env, encoding: 'utf8' }));
+            const metadata = await exec.getExecOutput('cargo',
+              ['metadata', '--locked', '--no-deps', '--format-version', '1'], { env, silent: true });
+            const { packages } = JSON.parse(metadata.stdout);
             const tag = process.env.GITHUB_REF_NAME;
             const pkg = packages.find(p => `${p.name}-v${p.version}` === tag);
             if (!pkg) throw new Error(`No workspace package matches ${tag}`);
@@ -98,14 +99,29 @@ jobs:
             const crate = await fetch(`${registry}/crates/${pkg.name}`, {
               headers, redirect: 'error', signal: AbortSignal.timeout(30_000),
             });
-            // Only a new crate name can use BeepBoop's first-publication grant.
-            if (crate.status === 404) return 'bootstrap';
-            if (!crate.ok) throw new Error(`crates.io lookup failed (HTTP ${crate.status})`);
-            const { versions } = await crate.json();
-            if (versions.some(v => v.num === pkg.version)) return core.info(`${tag} already published`);
+            if (crate.ok) {
+              const { versions } = await crate.json();
+              if (versions.some(v => v.num === pkg.version)) return core.info(`${tag} already published`);
+            } else if (crate.status !== 404) {
+              throw new Error(`crates.io lookup failed (HTTP ${crate.status})`);
+            }
 
+            // Tag builds run concurrently. Let Cargo decide when the registry satisfies the manifest.
             const args = ['publish', '--locked', '--package', pkg.name];
-            execFileSync('cargo', [...args, '--dry-run'], { stdio: 'inherit', env });
+            const local = pkg.dependencies.filter(d => d.path).map(d => d.name);
+            for (let attempt = 0; ; attempt++) {
+              const { exitCode, stderr } = await exec.getExecOutput('cargo', [...args, '--dry-run'], {
+                env: { ...env, CARGO_TERM_COLOR: 'never' }, ignoreReturnCode: true,
+              });
+              if (exitCode === 0) break;
+              const missing = stderr.match(/(?:no matching package named|failed to select a version for the requirement) `([\w-]+)/)?.[1];
+              if (!local.includes(missing)) throw new Error(`Cargo dry run failed for ${tag}`);
+              if (attempt === 20) throw new Error(`Timed out waiting for ${missing} on crates.io`);
+              core.info(`Waiting 30s for ${missing} on crates.io`);
+              await sleep(30_000);
+            }
+
+            if (crate.status === 404) return 'bootstrap';
             const endpoint = `${registry}/trusted_publishing/tokens`;
             const jwt = await core.getIDToken('crates.io');
             const response = await fetch(endpoint, {
@@ -120,7 +136,7 @@ jobs:
             if (typeof token !== 'string' || !token.trim()) throw new Error('crates.io returned no token');
             core.setSecret(token);
             try {
-              execFileSync('cargo', args, { stdio: 'inherit', env: { ...env, CARGO_REGISTRY_TOKEN: token } });
+              await exec.exec('cargo', args, { env: { ...env, CARGO_REGISTRY_TOKEN: token } });
             } finally {
               try {
                 const revoked = await fetch(endpoint, {
