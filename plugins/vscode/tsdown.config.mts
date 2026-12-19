@@ -1,6 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync } from "node:fs";
-import { basename, join } from "node:path";
 import { defineConfig } from "tsdown";
 
 // Cargo knows the target directory, target triple and platform-specific suffix.
@@ -34,7 +32,6 @@ function buildServer(release: boolean): string {
 
 export default defineConfig(({ env, watch }) => {
     const release = env?.NODE_ENV === "production";
-    let executable: string | undefined;
 
     return {
         entry: ["src/extension.ts"],
@@ -44,6 +41,7 @@ export default defineConfig(({ env, watch }) => {
         target: "node18",
         dts: { generator: "tsrs", typecheck: true },
         clean: !watch,
+        copy: buildServer(release),
         minify: release,
         sourcemap: release ? "hidden" : true,
         // VS Code provides its own API. The VSIX excludes node_modules.
@@ -54,15 +52,8 @@ export default defineConfig(({ env, watch }) => {
             onlyImport: ["vscode"],
         },
         hooks: {
-            "build:prepare"() {
-                executable = buildServer(release);
-            },
-            "build:done"({ options }) {
-                // In watch mode both the JS and declaration builds must succeed.
-                if (executable) {
-                    copyFileSync(executable, join(options.outDir, basename(executable)));
-                    executable = undefined;
-                }
+            "build:done"() {
+                // VS Code waits for this line before launching the extension host.
                 if (watch) {
                     console.log("WIT extension ready");
                 }
