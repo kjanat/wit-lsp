@@ -14,10 +14,18 @@ export interface ServerConfig {
      * The server binary to use.
      */
     path?: string | null;
+    mode?: "auto" | "cli" | "standalone";
 };
 
-// win32.basename handles both separator styles, including Windows overrides.
-export function serverArgs(executable: string): string[] {
-    const name = win32.basename(executable).toLowerCase();
-    return /^wit(?:-cli)?(?:\.exe)?$/.test(name) ? ["language-server"] : [];
+export function serverArgs(config?: Partial<ServerConfig>): string[] {
+    // The bundle is always standalone. Preserve the old CLI invocation for
+    // custom paths unless they name wit-lsp or explicitly opt out.
+    if (!config?.path || config.mode === "standalone") {
+        return [];
+    }
+    const name = win32.basename(config.path).toLowerCase();
+    if (config.mode !== "cli" && (name === "wit-lsp" || name === "wit-lsp.exe")) {
+        return [];
+    }
+    return ["language-server"];
 }

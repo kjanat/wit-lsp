@@ -90,7 +90,14 @@
           "type": ["string", "null"],
           "scope": "machine-overridable",
           "default": null,
-          "markdownDescription": "Path to a standalone `wit-lsp` executable. Clear to use the bundled server. For `wit` and `wit-cli`, the extension adds the `language-server` subcommand."
+          "markdownDescription": "Path to a server or CLI executable. Clear to use the bundled server."
+        },
+        "wit-language-server.server.mode": {
+          "type": "string",
+          "scope": "machine-overridable",
+          "enum": ["auto", "cli", "standalone"],
+          "default": "auto",
+          "markdownDescription": "How to launch the configured executable. `auto` adds the `language-server` subcommand for all overrides except `wit-lsp` and `wit-lsp.exe`. Select `cli` to always add it or `standalone` to omit it. The bundled server ignores this setting."
         }
       }
     }

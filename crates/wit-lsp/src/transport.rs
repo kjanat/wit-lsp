@@ -72,7 +72,7 @@ async fn serve(mode: Mode) -> std::io::Result<()> {
             let listener = tokio::net::TcpListener::bind(addr).await?;
             let local_addr = listener.local_addr()?;
 
-            tracing::info!(addr=%local_addr, "Waiting for connections");
+            tracing::debug!(addr=%local_addr, "Waiting for connections");
             let (mut stream, client_addr) = listener.accept().await?;
             tracing::debug!(client=%client_addr, "Client connected");
 

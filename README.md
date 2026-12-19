@@ -50,13 +50,17 @@ cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked w
 
 In VS Code, clear `wit-language-server.server.path` to use the bundled server
 or set it to the path of `wit-lsp`. The extension adds `language-server` for
-existing `wit` and `wit-cli` overrides. Reload the window after changing the path.
+other executable names, including renamed CLIs and wrappers. For a renamed
+standalone server, set `wit-language-server.server.mode` to `standalone`.
+Reload the window after changing either [setting](plugins/vscode/README.md).
 
 ## Logging
 
 Both commands write logs to stderr. With `RUST_LOG` unset, they log warnings
 and server and compiler info. An empty value or one with no valid directives
 limits logging to errors. Valid directives still apply alongside invalid ones.
+To see the bound address when using `--listen`, enable
+`RUST_LOG=warn,wit_lsp::transport=debug`.
 
 When migrating, change `wit_language_server::workspace_files` to
 `wit_lsp::workspace_files` and `wit_cli::language_server` to `wit_lsp::transport`.

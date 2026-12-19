@@ -33,7 +33,7 @@ export async function loadServerOptions(
 
             return {
                 command: exePath,
-                args: serverArgs(exePath),
+                args: serverArgs(config),
                 options: { env },
                 transport: TransportKind.stdio,
             };
@@ -68,7 +68,7 @@ export async function loadServerOptions(
                     options,
                 };
             } else if (config?.path) {
-                return { command: config.path, args: serverArgs(config.path), transport, options };
+                return { command: config.path, args: serverArgs(config), transport, options };
             } else {
                 throw new Error(
                     `Unable to locate the project's root directory relative to "${context.extensionPath}" and the "wit-language-server.server.path" setting isn't set.`,
