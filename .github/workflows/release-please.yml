@@ -82,11 +82,6 @@ jobs:
                 '.github/release-please/config.json', '.github/release-please/manifest.json',
                 { draft: process.env.PUBLISH_GITHUB_RELEASES?.toLowerCase() === 'false' });
               const pending = await manifest.buildReleases();
-              if (!pending.length && !retry) {
-                await manifest.createPullRequests();
-                return [];
-              }
-
               // Pending releases can include drafts created by an earlier master run.
               const existing = await github.paginate(github.rest.repos.listReleases, {
                 ...context.repo, per_page: 100,
@@ -106,6 +101,19 @@ jobs:
                 if (pending.length) throw new Error('Pending releases belong to a different commit');
               }
               if (!pending.length) {
+                // Release Please's GraphQL iterator omits drafts without a tag commit.
+                const tagged = client.releaseIterator.bind(client);
+                client.releaseIterator = async function* (options) {
+                  const drafts = new Set();
+                  for (const r of existing) {
+                    if (!r.draft || !/^[0-9a-f]{40}$/.test(r.target_commitish)) continue;
+                    drafts.add(r.tag_name);
+                    yield { tagName: r.tag_name, sha: r.target_commitish, notes: r.body, draft: true };
+                  }
+                  for await (const r of tagged(options)) {
+                    if (!drafts.has(r.tagName)) yield r;
+                  }
+                };
                 await manifest.createPullRequests();
                 return [];
               }
