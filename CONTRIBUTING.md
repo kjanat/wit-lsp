@@ -81,8 +81,7 @@ with the extension installed.
 
 [Release Please][release-please] updates the release PR on pushes to `master`
 using [Conventional Commits][conv]. Merge that PR to release. The same
-push run owns the releases for that merge commit. It saves the expected
-tags and SHAs in `release-inputs` before creating releases. It then passes
+push run owns the releases for that merge commit. It passes
 release IDs, versions and commit SHAs to the build and publishing jobs.
 Later pushes cannot claim an earlier merge. Pushing a tag starts no builds.
 
@@ -106,10 +105,11 @@ Use **Re-run failed jobs** on the original Release Please run. For a full
 retry or to enable another destination, choose **Re-run all jobs**. The
 run reuses its `release-plan` artifact and existing platform artifacts.
 Missing builds use the recorded commit, even if `master` has moved.
-Retain both plan artifacts and downloads until every destination is confirmed.
+Retain the release plan and downloads until every destination is confirmed.
 
 If creation stopped before the plan was saved, retry the original run.
-The workflow reconciles every saved input against existing releases. If
+The workflow compares manifest versions before and after the push to
+recover the expected releases if the pending labels are gone. If
 it reports missing tags after the PR labels changed, recreate those drafts
 at the recorded commit and retry. Check each destination separately.
 Avoid concurrent edits. The uploader checks the published tag and assets
