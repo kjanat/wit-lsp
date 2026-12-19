@@ -1,7 +1,11 @@
 #:schema https://dprint.kjanat.dev/schemas/v0.json
-#
+#:tombi toml-version = "v1.1.0"
 
-plugins  = ["npm:@dprint/json@0.25.2", "npm:dprint-plugin-yaml@0.6.0", "https://plugins.dprint.dev/kjanat/tombi-0.2.1.wasm"]
+plugins  = [
+  "npm:@dprint/json@0.28.3",
+  "npm:dprint-plugin-yaml@0.6.0",
+  "https://plugins.dprint.dev/kjanat/tombi-0.2.1.wasm",
+]
 excludes = [
   "**/*.snap",
   "**/*.snap.new",
