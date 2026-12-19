@@ -70,22 +70,75 @@ jobs:
     environment: crates-io
     cache-mode: write-only
     steps:
-      - uses: kjanat/beepboop/actions/begin@v1
-        id: beepboop
       - uses: actions/checkout@v7
         with:
-          ref: ${{ fromJSON(steps.beepboop.outputs.context).sourceSha }}
           persist-credentials: false
+      - run: rustup install --no-self-update
       - uses: Swatinem/rust-cache@v2
-      # New crate names need a BeepBoop bootstrap grant until trusted publishing is available.
-      - uses: rust-lang/crates-io-auth-action@v1.0.6
+      - name: Publish the tagged crate
+        uses: actions/github-script@v9
         id: crates
-        continue-on-error: true
+        with:
+          result-encoding: string
+          script: |
+            const { execFileSync } = require('node:child_process');
+            const env = { ...process.env };
+            delete env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
+            delete env.ACTIONS_ID_TOKEN_REQUEST_URL;
+            delete env.CARGO_REGISTRY_TOKEN;
+
+            const { packages } = JSON.parse(execFileSync('cargo',
+              ['metadata', '--locked', '--no-deps', '--format-version', '1'], { env, encoding: 'utf8' }));
+            const tag = process.env.GITHUB_REF_NAME;
+            const pkg = packages.find(p => `${p.name}-v${p.version}` === tag);
+            if (!pkg) throw new Error(`No workspace package matches ${tag}`);
+
+            const headers = { 'User-Agent': `${process.env.GITHUB_REPOSITORY} (GitHub Actions)` };
+            const registry = 'https://crates.io/api/v1';
+            const crate = await fetch(`${registry}/crates/${pkg.name}`, {
+              headers, redirect: 'error', signal: AbortSignal.timeout(30_000),
+            });
+            // Only a new crate name can use BeepBoop's first-publication grant.
+            if (crate.status === 404) return 'bootstrap';
+            if (!crate.ok) throw new Error(`crates.io lookup failed (HTTP ${crate.status})`);
+            const { versions } = await crate.json();
+            if (versions.some(v => v.num === pkg.version)) return core.info(`${tag} already published`);
+
+            const args = ['publish', '--locked', '--package', pkg.name];
+            execFileSync('cargo', [...args, '--dry-run'], { stdio: 'inherit', env });
+            const endpoint = `${registry}/trusted_publishing/tokens`;
+            const jwt = await core.getIDToken('crates.io');
+            const response = await fetch(endpoint, {
+              method: 'POST',
+              headers: { ...headers, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ jwt }),
+              redirect: 'error',
+              signal: AbortSignal.timeout(30_000),
+            });
+            if (!response.ok) throw new Error(`crates.io token exchange failed (HTTP ${response.status})`);
+            const { token } = await response.json();
+            if (typeof token !== 'string' || !token.trim()) throw new Error('crates.io returned no token');
+            core.setSecret(token);
+            try {
+              execFileSync('cargo', args, { stdio: 'inherit', env: { ...env, CARGO_REGISTRY_TOKEN: token } });
+            } finally {
+              try {
+                const revoked = await fetch(endpoint, {
+                  method: 'DELETE',
+                  headers: { ...headers, Authorization: `Bearer ${token}` },
+                  redirect: 'error',
+                  signal: AbortSignal.timeout(10_000),
+                });
+                if (!revoked.ok) core.warning(`Could not revoke crates.io token (HTTP ${revoked.status})`);
+              } catch { core.warning('Could not revoke crates.io token') }
+            }
+      - uses: kjanat/beepboop/actions/begin@v1
+        if: steps.crates.outputs.result == 'bootstrap'
+        id: beepboop
       - uses: kjanat/beepboop/actions/publish@v1
+        if: steps.crates.outputs.result == 'bootstrap'
         with:
           execution-id: ${{ steps.beepboop.outputs.execution-id }}
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.crates.outputs.token }}
 
   build-binary-artifacts:
     name: Build ${{ github.ref_name }} (${{ matrix.target }})
