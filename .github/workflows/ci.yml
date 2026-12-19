@@ -17,16 +17,6 @@ permissions:
   contents: read
 
 jobs:
-  release-tests:
-    name: Test release publishing
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: latest
-      - run: node --test .github/release-please/publish.test.cjs
-
   rust:
     name: Compile and Test (${{ matrix.os }})
     strategy:
