@@ -131,16 +131,16 @@ commit and publish only the missing destinations.
 Use mocked GitHub and registry responses for these regression cases. Use
 the packaged VSIX and Cargo workspace metadata from the same commit.
 
-| Input | Expected result |
-| --- | --- |
-| No settings, then each of the 16 flag combinations | Only GitHub runs by default. Each flag controls its destination independently. |
-| Existing tag on another commit, or tag moved during a build | Publication stops. |
-| Draft appears after three polls, or never appears | Upload resumes, or fails after six waits with recovery instructions. |
-| Partial draft, then a rebuild with different bytes | Missing files upload. A digest mismatch leaves the draft unpublished. |
-| Published release with one file missing or changed | Retry fails without writing. Matching files pass. |
-| VSIX with a different publisher, name or version | Publishing stops before any registry upload. |
-| Cargo cannot resolve a transitive workspace crate | Retry until indexed. An unrelated dependency error fails immediately. |
-| Token revocation fails after upload | The job fails. Retrying skips the published version. |
+| Input                                                       | Expected result                                                                |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| No settings, then each of the 16 flag combinations          | Only GitHub runs by default. Each flag controls its destination independently. |
+| Existing tag on another commit, or tag moved during a build | Publication stops.                                                             |
+| Draft appears after three polls, or never appears           | Upload resumes, or fails after six waits with recovery instructions.           |
+| Partial draft, then a rebuild with different bytes          | Missing files upload. A digest mismatch leaves the draft unpublished.          |
+| Published release with one file missing or changed          | Retry fails without writing. Matching files pass.                              |
+| VSIX with a different publisher, name or version            | Publishing stops before any registry upload.                                   |
+| Cargo cannot resolve a transitive workspace crate           | Retry until indexed. An unrelated dependency error fails immediately.          |
+| Token revocation fails after upload                         | The job fails. Retrying skips the published version.                           |
 
 [conv]: https://www.conventionalcommits.org/en/v1.0.0/
 [fast-rust-builds]: https://matklad.github.io/2021/09/04/fast-rust-builds.html

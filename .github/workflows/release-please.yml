@@ -29,7 +29,7 @@ jobs:
       id-token: write
     steps:
       - name: Install release-please
-        run: npm i --no-save "release-please@$RELEASE_PLEASE_VERSION"
+        run: npm i --no-save '${{ format('release-please@{0}', env.RELEASE_PLEASE_VERSION) }}'
       - uses: kjanat/beepboop/actions/token@v1
         id: beepboop
         with:
@@ -179,7 +179,7 @@ jobs:
       - run: rustup install --no-self-update
       - run: rustup target add '${{ env.target }}'
       - uses: Swatinem/rust-cache@v2
-        with: { key: '${{ matrix.target }}' }
+        with: { key: "${{ matrix.target }}" }
       - name: Compile
         run: cargo build --locked --profile dist
           --package "${GITHUB_REF_NAME/-v/@}"
