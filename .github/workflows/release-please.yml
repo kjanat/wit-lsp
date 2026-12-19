@@ -26,6 +26,7 @@ jobs:
       queue: max
     outputs:
       artifacts: ${{ steps.plan.outputs.artifacts }}
+      github: ${{ env.PUBLISH_GITHUB_RELEASES != 'false' }}
       binaries: ${{ steps.plan.outputs.binaries }}
       crates: ${{ steps.plan.outputs.crates }}
       vscode: ${{ steps.plan.outputs.vscode }}
@@ -70,8 +71,9 @@ jobs:
               fs.writeFileSync(file, JSON.stringify(jobs));
               core.setOutput('save', true);
             }
-            const order = ['wit-syntax', 'wit-compiler', 'wit-lsp', 'wit-cli'];
-            core.setOutput('crates', order.flatMap(name => jobs.filter(r => r.component === name)));
+            const crates = jobs.filter(r => r.component.startsWith('wit-'));
+            core.setOutput('crates', process.env.PUBLISH_CRATES_IO?.toLowerCase() === 'true'
+              ? Object.fromEntries(crates.map(r => [r.component, r])) : {});
             core.setOutput('binaries', jobs.filter(r => ['wit-lsp', 'wit-cli'].includes(r.component)));
             core.setOutput('vscode', jobs.find(r => r.component === 'vscode-plugin') ?? '');
 
@@ -148,27 +150,21 @@ jobs:
           path: release-plan.json
           if-no-files-found: error
 
-  publish-to-crates-io:
-    name: Publish ${{ matrix.release.tag }} to crates.io
+  publish-wit-syntax:
     needs: release
     if: >-
-      needs.release.outputs.crates != '[]' &&
-      format('{0}', fromJSON(vars.RELEASE_SETTINGS || '{}').PUBLISH_CRATES_IO) == 'true'
-    strategy:
-      max-parallel: 1
-      matrix:
-        release: ${{ fromJSON(needs.release.outputs.crates) }}
+      !cancelled() && !failure() && needs.release.result == 'success' && fromJSON(needs.release.outputs.crates).wit-syntax != null
     env:
-      ${{ insert }}: ${{ matrix.release }}
-    permissions:
-      contents: read
-      id-token: write
+      ${{ insert }}: ${{ fromJSON(needs.release.outputs.crates).wit-syntax }}
     runs-on: ubuntu-latest
     environment: crates-io
     cache-mode: write-only
-    steps:
+    permissions: &cratePermissions
+      contents: read
+      id-token: write
+    steps: &publishCrate
       - uses: actions/checkout@v7
-        with: { ref: "${{ matrix.release.sha }}", persist-credentials: false }
+        with: { ref: "${{ env.sha }}", persist-credentials: false }
       - run: rustup install --no-self-update
       - uses: Swatinem/rust-cache@v2
       - name: Publish the released crate
@@ -181,7 +177,7 @@ jobs:
             const {
               ACTIONS_ID_TOKEN_REQUEST_TOKEN, ACTIONS_ID_TOKEN_REQUEST_URL, CARGO_REGISTRY_TOKEN, ...env
             } = process.env;
-            const { tag, component, version } = env;
+            const { tag, component, version, sha } = env;
 
             async function crates(method, path, { headers, body } = {}) {
               const response = await fetch(`https://crates.io/api/v1/${path}`, {
@@ -205,6 +201,14 @@ jobs:
 
             const args = ['publish', '--locked', '--package', pkg.name];
             await exec.exec('cargo', [...args, '--dry-run'], { env });
+            const refs = await github.paginate(github.rest.git.listMatchingRefs, { ...context.repo, ref: `tags/${tag}` });
+            if (refs.some(r => r.ref === `refs/tags/${tag}`)) {
+              const { data } = await github.rest.repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
+              if (data.sha !== sha) throw new Error(`${tag} points to a different commit`);
+            }
+            if (crate === undefined && sha !== context.sha) {
+              throw new Error(`First publication of ${tag} requires the original run at ${sha} for BeepBoop`);
+            }
             if (crate === undefined) return 'bootstrap';
             const endpoint = 'trusted_publishing/tokens';
             const { token } = await crates('POST', endpoint, {
@@ -223,12 +227,48 @@ jobs:
         if: steps.crates.outputs.result == 'bootstrap'
         id: beepboop
         with:
-          operation: ${{ matrix.release.component }}
-          version: ${{ matrix.release.version }}
+          operation: ${{ env.component }}
+          version: ${{ env.version }}
       - uses: kjanat/beepboop/actions/publish@v1
         if: steps.crates.outputs.result == 'bootstrap'
         with:
           execution-id: ${{ steps.beepboop.outputs.execution-id }}
+
+  publish-wit-compiler:
+    needs: [release, publish-wit-syntax]
+    if: >-
+      !cancelled() && !failure() && needs.release.result == 'success' && fromJSON(needs.release.outputs.crates).wit-compiler != null
+    env:
+      ${{ insert }}: ${{ fromJSON(needs.release.outputs.crates).wit-compiler }}
+    runs-on: ubuntu-latest
+    environment: crates-io
+    cache-mode: write-only
+    permissions: *cratePermissions
+    steps: *publishCrate
+
+  publish-wit-lsp:
+    needs: [release, publish-wit-compiler]
+    if: >-
+      !cancelled() && !failure() && needs.release.result == 'success' && fromJSON(needs.release.outputs.crates).wit-lsp != null
+    env:
+      ${{ insert }}: ${{ fromJSON(needs.release.outputs.crates).wit-lsp }}
+    runs-on: ubuntu-latest
+    environment: crates-io
+    cache-mode: write-only
+    permissions: *cratePermissions
+    steps: *publishCrate
+
+  publish-wit-cli:
+    needs: [release, publish-wit-lsp]
+    if: >-
+      !cancelled() && !failure() && needs.release.result == 'success' && fromJSON(needs.release.outputs.crates).wit-cli != null
+    env:
+      ${{ insert }}: ${{ fromJSON(needs.release.outputs.crates).wit-cli }}
+    runs-on: ubuntu-latest
+    environment: crates-io
+    cache-mode: write-only
+    permissions: *cratePermissions
+    steps: *publishCrate
 
   build-binary-artifacts:
     name: Build ${{ matrix.release.tag }} (${{ matrix.target }})
@@ -236,8 +276,6 @@ jobs:
     if: needs.release.outputs.binaries != '[]'
     runs-on: ${{ matrix.runner }}
     cache-mode: write-only
-    outputs:
-      github: ${{ env.PUBLISH_GITHUB_RELEASES != 'false' }}
     defaults:
       run:
         shell: bash
@@ -296,7 +334,10 @@ jobs:
 
   upload-binary-artifacts:
     name: Publish ${{ matrix.release.tag }} on GitHub
-    if: needs.build-binary-artifacts.outputs.github == 'true'
+    # Each upload checks its own four archives, even if the other binary failed.
+    if: >-
+      !cancelled() && needs.release.result == 'success' &&
+      needs.release.outputs.github == 'true' && needs.release.outputs.binaries != '[]'
     needs: [release, build-binary-artifacts]
     strategy:
       fail-fast: false
@@ -337,7 +378,15 @@ jobs:
 
             const { repos } = github.rest;
             const target = { ...context.repo, release_id: id };
-            const { data: release } = await repos.getRelease(target);
+            const { data: release } = await repos.getRelease(target).catch(async error => {
+              const replacement = Number(process.env.REPLACEMENT_DRAFT_ID);
+              if (error.status !== 404 || !replacement) throw error;
+              target.release_id = replacement;
+              const response = await repos.getRelease(target);
+              // A replacement already published by a prior retry is verified read-only.
+              core.info(`Checking replacement release ${replacement} for missing release ${id}`);
+              return response;
+            });
             if (release.tag_name !== tag || release.target_commitish !== sha) throw new Error(`Release changed for ${tag}`);
             const digests = new Map();
             for (const file of files) {
@@ -501,6 +550,16 @@ jobs:
         uses: actions/setup-node@v7
         with: { node-version: latest }
       - *verifyVsix
+      - &checkTag
+        name: Check the release tag before publishing
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { tag, sha } = JSON.parse(process.env.RELEASE);
+            const refs = await github.paginate(github.rest.git.listMatchingRefs, { ...context.repo, ref: `tags/${tag}` });
+            if (!refs.some(r => r.ref === `refs/tags/${tag}`)) return;
+            const { data } = await github.rest.repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
+            if (data.sha !== sha) throw new Error(`${tag} points to a different commit`);
       - run: npx -y '@vscode/vsce@${{ env.VSCE_VERSION }}' publish --oidc --skip-duplicate --packagePath packages/*.vsix
 
   publish-open-vsx:
@@ -517,4 +576,5 @@ jobs:
       - *downloadVsix
       - *setupNode
       - *verifyVsix
+      - *checkTag
       - run: npx -y 'ovsx@${{ env.OVSX_VERSION }}' publish --trusted-publishing --skip-duplicate --packagePath packages/*.vsix

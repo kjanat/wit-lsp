@@ -116,10 +116,18 @@ verifies and publishes in separate requests.
   stale draft files manually if a rebuild changed their bytes. Published
   releases are read-only on retry. Incorrect immutable downloads require a
   new version. Publish deferred compiler and syntax drafts manually after
-  checking their commits.
-- **crates.io.** The matrix requests syntax, compiler, server and CLI in
-  dependency order, one at a time. If a dependency is unavailable, confirm
-  it is indexed before retrying. Existing versions are skipped. If cleanup
+  checking their commits. The CLI and server publish independently once
+  their respective four downloads are ready.
+- **Deleted draft.** Save a replacement with the same tag and exact commit
+  SHA. Set `REPLACEMENT_DRAFT_ID` in `RELEASE_SETTINGS` to its numeric
+  release ID and retry the failed upload. The uploader uses this ID only
+  if the original returns HTTP 404. It verifies the tag and commit before
+  uploading anything. Remove the setting after recovery.
+- **crates.io.** Each job waits for the preceding crate in dependency order
+  (syntax, compiler, server, CLI). Unchanged crates are skipped. First
+  publication through BeepBoop requires the original run at the release
+  commit. If a dependency is unavailable, confirm it is indexed
+  before retrying. Existing versions are skipped. If cleanup
   failed or the job stopped early, check for unexpected uploads until the
   short-lived token expires.
 - **VS Code Marketplace and Open VSX.** Check all four targets independently
@@ -131,17 +139,21 @@ verifies and publishes in separate requests.
 Use mocked GitHub and registry responses with the packaged VSIX and Cargo
 workspace metadata from the same commit.
 
-| Input                                              | Expected result                                                                |
-| -------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Ordinary push with no pending release              | Update the release PR without building packages.                               |
-| No settings, then each of the 16 flag combinations | Only GitHub runs by default. Each flag controls its destination independently. |
-| Both binaries and the extension released           | Eight archives and four VSIX files use the corresponding release SHAs.         |
-| Full retry after a partial build                   | Reuse the saved release IDs and build only missing targets.                    |
-| Draft without a Git tag, or tag pointing elsewhere | The draft can publish. A conflicting tag stops publication.                    |
-| Partial draft, then a rebuild with different bytes | Missing files upload. A digest mismatch leaves the draft unpublished.          |
-| Published release with one file missing or changed | Retry fails without writing. Matching files pass.                              |
-| VSIX with a different publisher, name or version   | Publishing stops before any registry upload.                                   |
-| Token revocation fails after upload                | The job fails. Retrying skips the published version.                           |
+| Input                                                      | Expected result                                                                         |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Ordinary push with no pending release                      | Update the release PR without building packages.                                        |
+| No settings, then each of the 16 flag combinations         | Only GitHub runs by default. Each flag controls its destination independently.          |
+| Both binaries and the extension released                   | Eight archives and four VSIX files use the corresponding release SHAs.                  |
+| Full retry after a partial build                           | Reuse the saved release IDs and build only missing targets.                             |
+| Draft without a Git tag, or tag pointing elsewhere         | The draft can publish. A conflicting tag stops publication.                             |
+| Partial draft, then a rebuild with different bytes         | Missing files upload. A digest mismatch leaves the draft unpublished.                   |
+| Published release with one file missing or changed         | Retry fails without writing. Matching files pass.                                       |
+| VSIX with a different publisher, name or version           | Publishing stops before any registry upload.                                            |
+| Compiler and CLI only                                      | Compiler publishes first. Its failure blocks the CLI even though the server is skipped. |
+| Server platform fails, CLI complete                        | The CLI can publish independently.                                                      |
+| Missing release ID and a replacement on a different commit | Retry refuses the replacement before uploading.                                         |
+| First publication from a later push                        | BeepBoop stops before requesting credentials.                                           |
+| Token revocation fails after upload                        | The job fails. Retrying skips the published version.                                    |
 
 [conv]: https://www.conventionalcommits.org/en/v1.0.0/
 [fast-rust-builds]: https://matklad.github.io/2021/09/04/fast-rust-builds.html
