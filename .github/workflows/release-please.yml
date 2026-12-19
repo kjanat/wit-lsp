@@ -392,7 +392,18 @@ jobs:
               core.info(`Checking replacement release ${replacement} for missing release ${id}`);
               return response;
             });
-            if (release.tag_name !== tag || release.target_commitish !== sha) throw new Error(`Release changed for ${tag}`);
+            async function verifyReleaseCommit(release) {
+              if (release.tag_name !== tag) throw new Error(`Release tag changed from ${tag}`);
+              // GitHub ignores target_commitish when the tag already exists.
+              const refs = await github.paginate(github.rest.git.listMatchingRefs, { ...context.repo, ref: `tags/${tag}` });
+              if (refs.some(r => r.ref === `refs/tags/${tag}`)) {
+                const { data } = await repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
+                if (data.sha !== sha) throw new Error(`${tag} points to a different commit`);
+              } else if (release.target_commitish !== sha) {
+                throw new Error(`Release target changed for ${tag}`);
+              }
+            }
+            await verifyReleaseCommit(release);
             const digests = new Map();
             for (const file of files) {
               const name = basename(file);
@@ -407,15 +418,9 @@ jobs:
             }
 
             // A retry can verify an immutable release, but only a draft can be repaired.
-            // A draft may have no Git tag until publication. Reject a conflicting existing tag.
-            const refs = await github.paginate(github.rest.git.listMatchingRefs, { ...context.repo, ref: `tags/${tag}` });
-            if (refs.some(r => r.ref === `refs/tags/${tag}`)) {
-              const { data } = await repos.getCommit({ ...context.repo, ref: `tags/${tag}` });
-              if (data.sha !== sha) throw new Error(`${tag} points to a different commit`);
-            }
             const { data: current } = await repos.getRelease(releaseParams);
             const matches = a => a.state === 'uploaded' && a.size > 0 && a.digest === digests.get(a.name);
-            if (current.tag_name !== tag || current.target_commitish !== sha) throw new Error(`Release tag changed from ${tag}`);
+            await verifyReleaseCommit(current);
             if (current.assets.length !== files.length || !current.assets.every(matches)) {
               throw new Error(`${current.draft ? 'Draft' : 'Published'} release ${tag} has missing or mismatched assets`);
             }

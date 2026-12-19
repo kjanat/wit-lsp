@@ -118,8 +118,9 @@ verifies and publishes in separate requests.
   new version. Publish deferred compiler and syntax drafts manually after
   checking their commits. The CLI and server publish independently once
   their respective four downloads are ready.
-- **Deleted draft.** Save a replacement with the same tag and exact commit
-  SHA. Set `REPLACEMENT_DRAFT_ID` in `RELEASE_SETTINGS` to its numeric
+- **Deleted draft.** Save a replacement with the same tag. If the tag exists,
+  it must resolve to the planned commit. Otherwise, set the draft target
+  to the exact commit SHA. Set `REPLACEMENT_DRAFT_ID` in `RELEASE_SETTINGS` to its numeric
   release ID and retry the failed upload. The uploader uses this ID only
   if the original returns HTTP 404. It verifies the tag and commit before
   uploading anything. Remove the setting after recovery.
@@ -151,6 +152,7 @@ workspace metadata from the same commit.
 | VSIX with a different publisher, name or version           | Publishing stops before any registry upload.                                            |
 | Compiler and CLI only                                      | Compiler publishes first. Its failure blocks the CLI even though the server is skipped. |
 | Server platform fails, CLI complete                        | The CLI can publish independently.                                                      |
+| Replacement draft with a tag and a branch target           | Accept a matching tag commit. Reject a moved tag before uploading or publishing.        |
 | Missing release ID and a replacement on a different commit | Retry refuses the replacement before uploading.                                         |
 | First publication from a later push                        | BeepBoop stops before requesting credentials.                                           |
 | Token revocation fails after upload                        | The job fails. Retrying skips the published version.                                    |
