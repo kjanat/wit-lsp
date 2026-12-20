@@ -4,6 +4,15 @@ All notable changes to `wit-lsp` will be documented in this file.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.2.2](https://github.com/kjanat/wit-lsp/compare/wit-lsp-v0.2.1...wit-lsp-v0.2.2) (2026-12-20)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * wit-compiler bumped from 0.3.0 to 0.4.0
+
 ## [0.2.1](https://github.com/kjanat/wit-lsp/compare/wit-lsp-v0.2.0...wit-lsp-v0.2.1) (2026-12-20)
 
 
