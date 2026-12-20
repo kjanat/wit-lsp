@@ -38,6 +38,22 @@
                     "publications": [
                         "pkg:cargo/wit-cli"
                     ]
+                },
+                "vscode-marketplace": {
+                    "file": "release-please.yml",
+                    "mode": "observe",
+                    "ref": "refs/heads/master",
+                    "publications": [
+                        "pkg:vscode-extension/michael-f-bryan/wit-language-server"
+                    ]
+                },
+                "open-vsx": {
+                    "file": "release-please.yml",
+                    "mode": "observe",
+                    "ref": "refs/heads/master",
+                    "publications": [
+                        "pkg:vscode-extension/michael-f-bryan/wit-language-server?repository_url=https%3A%2F%2Fopen-vsx.org"
+                    ]
                 }
             }
         }
