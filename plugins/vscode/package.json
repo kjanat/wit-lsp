@@ -1,7 +1,7 @@
 {
   "name": "wit-language-server",
   "displayName": "WIT Language Server",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "A Language Server implementation for the WIT Interface Definition Language",
   "categories": [
@@ -82,12 +82,17 @@
         "wit-language-server.server.extraEnv": {
           "scope": "resource",
           "type": "object",
-          "additionalProperties": { "type": "string" },
+          "additionalProperties": {
+            "type": "string"
+          },
           "default": {},
           "markdownDescription": "Extra environment variables for the server, such as `RUST_LOG`."
         },
         "wit-language-server.server.path": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "scope": "machine-overridable",
           "default": null,
           "markdownDescription": "Path to a server or CLI executable. Clear to use the bundled server."
@@ -95,7 +100,11 @@
         "wit-language-server.server.mode": {
           "type": "string",
           "scope": "machine-overridable",
-          "enum": ["auto", "cli", "standalone"],
+          "enum": [
+            "auto",
+            "cli",
+            "standalone"
+          ],
           "default": "auto",
           "markdownDescription": "How to launch the configured executable. `auto` adds the `language-server` subcommand for all overrides except `wit-lsp` and `wit-lsp.exe`. Select `cli` to always add it or `standalone` to omit it. The bundled server ignores this setting."
         }
