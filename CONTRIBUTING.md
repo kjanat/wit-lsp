@@ -111,12 +111,11 @@ jobs** restores release IDs and commit SHAs from that run's
 `release-please-outputs` artifact and rebuilds from those commits.
 
 If draft creation finished before the artifact was saved and Release Please
-already cleared the pending label, later runs pause planning at the drafts.
-Recover the drafts manually from the original release PR's merge commit.
-The same applies after the [30-day rerun window][rerun-workflows].
-Check the commit and all expected files before publishing each draft. If
-the recorded inputs are wrong, discard the affected unpublished draft and
-use a new release PR with the corrected inputs.
+already cleared the pending label, a push or dispatch recovers the draft IDs
+using the original release PR's merge commit and its version manifest.
+This also works after the [30-day rerun window][rerun-workflows]. With GitHub
+publication disabled, use an original-run retry to resume the other destinations
+while leaving the drafts unpublished.
 
 - **GitHub.** Retries upload to the recorded draft ID. Public releases are
   skipped on retry. Correcting assets on an immutable release requires a
@@ -130,10 +129,10 @@ use a new release PR with the corrected inputs.
   short-lived token expires.
 - **VS Code Marketplace and Open VSX.** Check the universal VSIX version on
   each registry. Retry with the same VSIX. The publishers skip duplicate
-  versions. If the pinned server is unpublished, finish publishing it before
-  retrying. If the pin points to an immutable release with missing archives,
-  release a new server version and package a new VSIX with the updated pin.
-  A retry uses the original extension commit and its recorded pin.
+  versions. Release PRs that package a VSIX must pin a complete published
+  server release or include the pinned server release in the same PR with
+  GitHub publication enabled. A retry uses the original extension commit
+  and its recorded pin.
 
 ### Testing release changes
 
@@ -146,9 +145,9 @@ workspace metadata from the same commit.
 | No settings, then each of the 16 flag combinations         | Only GitHub runs by default. Each flag controls its destination independently.          |
 | Both binaries and the extension released                   | Sixteen archives and one VSIX use the corresponding release SHAs.                       |
 | Full retry after a partial build                           | Restore the saved release IDs and build from the recorded commits.                      |
-| Draft creation finished without a checkpoint or pending PR | Planning pauses until the stranded drafts are handled.                                  |
+| Draft creation finished without a checkpoint or pending PR | Restore the existing release IDs and the original checkout commit.                      |
 | Published release rerun                                    | Skip GitHub asset uploads for the published release.                                    |
-| VSIX pin is missing a server archive                       | Packaging stops before any registry upload.                                             |
+| Extension-only release PR pins a server missing an archive | Required Linux CI fails before the PR can create a VSIX draft.                          |
 | Compiler and CLI only                                      | Compiler publishes first. Its failure blocks the CLI even though the server is skipped. |
 | Unrelated GitHub publication fails, pinned server complete | VSIX packaging can proceed.                                                             |
 | First publication from a later push                        | BeepBoop stops before requesting credentials.                                           |

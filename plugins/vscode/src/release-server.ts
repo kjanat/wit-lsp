@@ -25,7 +25,7 @@ function archiveName(platform: keyof typeof platforms, arch: string, libc?: Linu
     return `wit-lsp-${arch}-${platforms[platform]}${abi}.${format}`;
 }
 
-export const serverReleaseArchives = (Object.keys(platforms) as (keyof typeof platforms)[])
+const serverReleaseArchives = (Object.keys(platforms) as (keyof typeof platforms)[])
     .flatMap(platform =>
         Array.from(architectures.values()).flatMap(arch =>
             platform === "linux" ? [archiveName(platform, arch, "gnu"), archiveName(platform, arch, "musl")] : [archiveName(platform, arch)]
@@ -39,7 +39,19 @@ function linuxLibc(): LinuxLibc {
 
 interface Release {
     tag_name: string;
-    assets: { name: string; digest: string | null }[];
+    draft: boolean;
+    assets: { name: string; digest: string | null; state: string }[];
+}
+
+export function checkServerRelease(release: Release): void {
+    const uploaded = new Set(
+        release.assets.filter(asset => asset.state === "uploaded" && asset.digest && /^sha256:[a-f0-9]{64}$/.test(asset.digest))
+            .map(asset => asset.name),
+    );
+    const missing = serverReleaseArchives.filter(name => !uploaded.has(name));
+    if (release.draft || missing.length) {
+        throw new Error(`Release ${release.tag_name} must be public with all expected server archives. Missing: ${missing.join(", ")}`);
+    }
 }
 
 export function serverReleaseAsset(

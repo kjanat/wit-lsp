@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-please
+  queue: max
+
 env:
   ${{ insert }}: ${{ fromJSON(vars.RELEASE_SETTINGS || '{}') }}
 
@@ -15,9 +19,6 @@ jobs:
   release:
     if: github.repository_owner == 'kjanat' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
-    concurrency:
-      group: release-please
-      queue: max
     permissions: &oidc
       contents: read
       id-token: write
@@ -64,13 +65,41 @@ jobs:
               head: `${context.repo.owner}:release-please--branches--master`,
             });
             const releaseCommits = new Set(releasePrs.filter(pr => pr.merged_at).map(pr => pr.merge_commit_sha));
-            for await (const { data } of github.paginate.iterator(repos.listReleases, { ...context.repo, per_page: 100 })) {
-              if (data.some(release => release.draft && releaseCommits.has(release.target_commitish))) {
-                core.notice('Publish the release drafts before planning the next release. A later push or dispatch will resume planning.');
-                return 'drafts';
-              }
+            const releases = await github.paginate(repos.listReleases, { ...context.repo, per_page: 100 });
+            const drafts = releases.filter(release => release.draft && releaseCommits.has(release.target_commitish));
+            const draft = drafts.find(release => release.target_commitish === context.sha) ?? drafts.at(-1);
+            if (!draft) return 'plan';
+            if (process.env.PUBLISH_GITHUB_RELEASES === 'false' && process.env.GITHUB_RUN_ATTEMPT === '1') {
+              return 'drafts';
             }
-            return 'plan';
+
+            const sha = draft.target_commitish;
+            const readJson = async path => {
+              const { data } = await repos.getContent({ ...context.repo, path, ref: sha });
+              return JSON.parse(Buffer.from(data.content, 'base64'));
+            };
+            const [{ packages }, versions] = await Promise.all([
+              readJson('.github/release-please/config.json'),
+              readJson('.github/release-please/manifest.json'),
+            ]);
+            const paths = [];
+            const outputs = {};
+            for (const [path, { component }] of Object.entries(packages)) {
+              const version = versions[path];
+              if (!version) continue;
+              const tag = `${component}-v${version}`;
+              const release = releases.find(r => r.tag_name === tag && r.target_commitish === sha);
+              if (!release) continue;
+              paths.push(path);
+              outputs[`${path}--id`] = release.id;
+              outputs[`${path}--sha`] = sha;
+              outputs[`${path}--tag_name`] = tag;
+              outputs[`${path}--upload_url`] = release.upload_url;
+              outputs[`${path}--version`] = version;
+            }
+            if (!paths.length) return 'plan';
+            core.setOutput('recovered', { ...outputs, paths_released: JSON.stringify(paths) });
+            return 'resume';
       - uses: googleapis/release-please-action@v5
         if: steps.mode.outputs.result == 'release' || steps.mode.outputs.result == 'plan'
         id: please
@@ -83,14 +112,14 @@ jobs:
       - name: Read release outputs
         id: release_data
         env:
-          RELEASE_PLEASE_OUTPUTS: ${{ toJSON(steps.please.outputs) }}
+          RELEASE_PLEASE_OUTPUTS: ${{ steps.mode.outputs.recovered || toJSON(steps.please.outputs) }}
         run: |
           if [[ ! -f release-please-outputs.json ]]; then
             jq -c . <<< "$RELEASE_PLEASE_OUTPUTS" > release-please-outputs.json
           fi
           jq -r '"paths=\(.paths_released // "[]")", "packages=\(tojson)"' release-please-outputs.json >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
-        if: steps.please.outputs.releases_created == 'true'
+        if: steps.please.outputs.releases_created == 'true' || steps.mode.outputs.result == 'resume'
         with:
           name: release-please-outputs
           path: release-please-outputs.json
@@ -258,17 +287,11 @@ jobs:
         with:
           script: |
             const { witLspVersion } = require('./plugins/vscode/package.json');
-            const { serverReleaseArchives } = require('./plugins/vscode/src/release-server.ts');
+            const { checkServerRelease } = require('./plugins/vscode/src/release-server.ts');
             const { data: release } = await github.rest.repos.getReleaseByTag({
               ...context.repo, tag: `wit-lsp-v${witLspVersion}`,
             });
-            const uploaded = new Set(release.assets.filter(asset =>
-              asset.state === 'uploaded' && /^sha256:[a-f0-9]{64}$/.test(asset.digest)
-            ).map(asset => asset.name));
-            const missing = serverReleaseArchives.filter(name => !uploaded.has(name));
-            if (release.draft || missing.length) {
-              throw Error(`Release ${release.tag_name} must be public with all expected server archives. Missing: ${missing.join(', ')}`);
-            }
+            checkServerRelease(release);
       - uses: kjanat/mise-action@v6
         with:
           install_args: node npm npm:@vscode/vsce
