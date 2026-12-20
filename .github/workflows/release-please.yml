@@ -38,13 +38,43 @@ jobs:
       - uses: kjanat/beepboop/actions/token@v1
         if: &newRelease hashFiles('release-please-outputs.json') == ''
         id: app
-      - uses: googleapis/release-please-action@v5
+      - name: Choose Release Please mode
+        uses: actions/github-script@v9
         if: *newRelease
+        id: mode
+        with:
+          github-token: ${{ steps.app.outputs.token }}
+          result-encoding: string
+          script: |
+            const { pulls, repos } = github.rest;
+            const releasePrs = await github.paginate(pulls.list, {
+              ...context.repo,
+              base: 'master',
+              head: `${context.repo.owner}:release-please--branches--master`,
+              state: 'closed',
+              per_page: 100,
+            });
+            const mergedPrs = releasePrs.filter(pr => pr.merged_at);
+            if (mergedPrs.some(pr => pr.labels.some(label => label.name === 'autorelease: pending'))) {
+              return 'release';
+            }
+            const releaseCommits = new Set(mergedPrs.map(pr => pr.merge_commit_sha));
+            for await (const { data } of github.paginate.iterator(repos.listReleases, { ...context.repo, per_page: 100 })) {
+              if (data.some(release => release.draft && releaseCommits.has(release.target_commitish))) {
+                core.notice('Publish the release drafts before planning the next release. A later push or dispatch will resume planning.');
+                return 'drafts';
+              }
+            }
+            return 'plan';
+      - uses: googleapis/release-please-action@v5
+        if: steps.mode.outputs.result == 'release' || steps.mode.outputs.result == 'plan'
         id: please
         with:
           token: ${{ steps.app.outputs.token }}
           config-file: .github/release-please/config.json
           manifest-file: .github/release-please/manifest.json
+          skip-github-pull-request: ${{ steps.mode.outputs.result == 'release' }}
+          skip-github-release: ${{ steps.mode.outputs.result == 'plan' }}
       - name: Read release outputs
         id: release_data
         env:
