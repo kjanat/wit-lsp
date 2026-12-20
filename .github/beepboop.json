@@ -44,7 +44,7 @@
                     "mode": "observe",
                     "ref": "refs/heads/master",
                     "publications": [
-                        "pkg:vscode-extension/michael-f-bryan/wit-language-server"
+                        "pkg:vscode-extension/kjanat/wit-language-server"
                     ]
                 },
                 "open-vsx": {
@@ -52,7 +52,7 @@
                     "mode": "observe",
                     "ref": "refs/heads/master",
                     "publications": [
-                        "pkg:vscode-extension/michael-f-bryan/wit-language-server?repository_url=https%3A%2F%2Fopen-vsx.org"
+                        "pkg:vscode-extension/kjanat/wit-language-server?repository_url=https%3A%2F%2Fopen-vsx.org"
                     ]
                 }
             }
