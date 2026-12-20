@@ -9,10 +9,10 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/Michael-F-Bryan/wit-lsp.git"
+    "url": "https://github.com/kjanat/wit-lsp.git"
   },
   "license": "Apache-2.0",
-  "publisher": "michael-f-bryan",
+  "publisher": "kjanat",
   "main": "./dist/extension.js",
   "scripts": {
     "vscode:prepublish": "npm run package",

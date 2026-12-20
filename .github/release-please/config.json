@@ -1,0 +1,28 @@
+{
+    "release-type": "rust",
+    "make-latest": false,
+    "draft": true,
+    "packages": {
+        "crates/wit-compiler": {
+            "component": "wit-compiler",
+            "bump-minor-pre-major": true
+        },
+        "crates/wit-cli": {
+            "component": "wit-cli"
+        },
+        "crates/wit-lsp": {
+            "component": "wit-lsp"
+        },
+        "crates/wit-syntax": {
+            "component": "wit-syntax"
+        },
+        "plugins/vscode": {
+            "component": "vscode-plugin",
+            "release-type": "node"
+        }
+    },
+    "plugins": [
+        "cargo-workspace"
+    ],
+    "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json"
+}

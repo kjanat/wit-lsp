@@ -1,0 +1,61 @@
+{
+    "$schema": "https://beepboop.kjanat.dev/schema/v1.json",
+    "extends": [
+        "beepboop:default"
+    ],
+    "streams": {
+        "main": {
+            "versionScope": "per-package",
+            "workflows": {
+                "wit-syntax": {
+                    "file": "release-please.yml",
+                    "mode": "observe",
+                    "ref": "refs/heads/master",
+                    "publications": [
+                        "pkg:cargo/wit-syntax"
+                    ]
+                },
+                "wit-compiler": {
+                    "file": "release-please.yml",
+                    "mode": "observe",
+                    "ref": "refs/heads/master",
+                    "publications": [
+                        "pkg:cargo/wit-compiler"
+                    ]
+                },
+                "wit-lsp": {
+                    "file": "release-please.yml",
+                    "mode": "observe",
+                    "ref": "refs/heads/master",
+                    "publications": [
+                        "pkg:cargo/wit-lsp"
+                    ]
+                },
+                "wit-cli": {
+                    "file": "release-please.yml",
+                    "mode": "observe",
+                    "ref": "refs/heads/master",
+                    "publications": [
+                        "pkg:cargo/wit-cli"
+                    ]
+                },
+                "vscode-marketplace": {
+                    "file": "release-please.yml",
+                    "mode": "observe",
+                    "ref": "refs/heads/master",
+                    "publications": [
+                        "pkg:vscode-extension/kjanat/wit-language-server"
+                    ]
+                },
+                "open-vsx": {
+                    "file": "release-please.yml",
+                    "mode": "observe",
+                    "ref": "refs/heads/master",
+                    "publications": [
+                        "pkg:vscode-extension/kjanat/wit-language-server?repository_url=https%3A%2F%2Fopen-vsx.org"
+                    ]
+                }
+            }
+        }
+    }
+}
