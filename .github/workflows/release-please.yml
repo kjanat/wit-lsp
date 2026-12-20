@@ -106,10 +106,19 @@ jobs:
       matrix:
         path: ${{ fromJSON(needs.release.outputs.paths) }}
         runner: [ubuntu-latest, ubuntu-26.04-arm, macos-26-intel, macos-26, windows-latest, windows-11-arm]
+        libc: [native, musl]
         exclude:
           - path: crates/wit-compiler
           - path: crates/wit-syntax
           - path: plugins/vscode
+          - runner: macos-26-intel
+            libc: musl
+          - runner: macos-26
+            libc: musl
+          - runner: windows-latest
+            libc: musl
+          - runner: windows-11-arm
+            libc: musl
     runs-on: ${{ matrix.runner }}
     cache-mode: write-only
     permissions: &provenance
@@ -125,20 +134,30 @@ jobs:
         with:
           ref: ${{ fromJSON(needs.release.outputs.packages)[format('{0}--sha', matrix.path)] }}
           persist-credentials: false
-      - name: Install Rust and read the host target
+      - name: Set up the Rust target
         id: rust
+        env:
+          LIBC: ${{ matrix.libc }}
         shell: bash
         run: |
           rustup install --no-self-update
-          host_target=$(rustc --print host-tuple)
-          echo "host_target=$host_target" >> "$GITHUB_OUTPUT"
+          target=$(rustc --print host-tuple)
+          if [[ "$LIBC" == musl ]]; then
+            sudo apt-get update
+            sudo apt-get install -y musl-tools
+            target="${target%-gnu}-musl"
+            target_env="${target//-/_}"
+            echo "CC_$target_env=musl-gcc" >> "$GITHUB_ENV"
+            echo "CARGO_TARGET_${target_env^^}_LINKER=musl-gcc" >> "$GITHUB_ENV"
+          fi
+          echo "target=$target" >> "$GITHUB_OUTPUT"
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/upload-rust-binary-action@v1
         id: archive
         with:
           bin: ${{ env.bin }}
           package: ${{ env.bin }}
-          target: ${{ steps.rust.outputs.host_target }}
+          target: ${{ steps.rust.outputs.target }}
           profile: dist
           locked: true
           include: LICENSE_APACHE.md,LICENSE_MIT.md
@@ -149,7 +168,7 @@ jobs:
           subject-path: &package ${{ steps.archive.outputs.tar || steps.archive.outputs.zip }}
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.tag }}-${{ matrix.runner }}
+          name: ${{ env.tag }}-${{ steps.rust.outputs.target }}
           path: *package
           if-no-files-found: error
           overwrite: true

@@ -1,6 +1,6 @@
 //! WIT language server.
 //!
-//! GitHub Releases provides native server archives for Linux (glibc), macOS,
+//! GitHub Releases provides native server archives for Linux (glibc and musl), macOS,
 //! and Windows on x86-64 and ARM64.
 
 #![recursion_limit = "256"]

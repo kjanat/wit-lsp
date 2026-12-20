@@ -26,7 +26,11 @@ function archiveName(platform: keyof typeof platforms, arch: string, libc?: Linu
 }
 
 export const serverReleaseArchives = (Object.keys(platforms) as (keyof typeof platforms)[])
-    .flatMap(platform => Array.from(architectures.values(), arch => archiveName(platform, arch)));
+    .flatMap(platform =>
+        Array.from(architectures.values()).flatMap(arch =>
+            platform === "linux" ? [archiveName(platform, arch, "gnu"), archiveName(platform, arch, "musl")] : [archiveName(platform, arch)]
+        )
+    );
 
 function linuxLibc(): LinuxLibc {
     const { header } = process.report.getReport() as { header: { glibcVersionRuntime?: string } };
