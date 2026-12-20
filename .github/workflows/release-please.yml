@@ -22,21 +22,44 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      paths: ${{ steps.please.outputs.paths_released || '[]' }}
-      packages: ${{ toJSON(steps.please.outputs) }}
+      paths: ${{ steps.release_data.outputs.paths }}
+      packages: ${{ steps.release_data.outputs.packages }}
       github_releases: ${{ env.PUBLISH_GITHUB_RELEASES != 'false' }}
       crates_io: ${{ env.PUBLISH_CRATES_IO == 'true' }}
       marketplace: ${{ env.PUBLISH_VSCODE_MARKETPLACE == 'true' }}
       open_vsx: ${{ env.PUBLISH_OPEN_VSX == 'true' }}
     steps:
+      # Release Please emits outputs only for newly created releases.
+      - uses: actions/download-artifact@v8
+        if: github.run_attempt > 1
+        with:
+          pattern: release-please-outputs
+          merge-multiple: true
       - uses: kjanat/beepboop/actions/token@v1
+        if: &newRelease hashFiles('release-please-outputs.json') == ''
         id: app
       - uses: googleapis/release-please-action@v5
+        if: *newRelease
         id: please
         with:
           token: ${{ steps.app.outputs.token }}
           config-file: .github/release-please/config.json
           manifest-file: .github/release-please/manifest.json
+      - name: Read release outputs
+        id: release_data
+        env:
+          RELEASE_PLEASE_OUTPUTS: ${{ toJSON(steps.please.outputs) }}
+        run: |
+          if [[ ! -f release-please-outputs.json ]]; then
+            jq -c . <<< "$RELEASE_PLEASE_OUTPUTS" > release-please-outputs.json
+          fi
+          jq -r '"paths=\(.paths_released // "[]")", "packages=\(tojson)"' release-please-outputs.json >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: steps.please.outputs.releases_created == 'true'
+        with:
+          name: release-please-outputs
+          path: release-please-outputs.json
+          if-no-files-found: error
 
   build:
     needs: release
@@ -115,8 +138,17 @@ jobs:
       tag: *tag
       release_id: ${{ fromJSON(needs.release.outputs.packages)[format('{0}--id', matrix.path)] }}
     steps:
+      - name: Check release draft
+        uses: actions/github-script@v9
+        id: release
+        with:
+          script: |
+            const { data } = await github.rest.repos.getRelease({
+              ...context.repo, release_id: Number(process.env.release_id)
+            });
+            return data.draft;
       - uses: actions/download-artifact@v8
-        if: &assets matrix.path != 'crates/wit-syntax' && matrix.path != 'crates/wit-compiler'
+        if: &assets steps.release.outputs.result == 'true' && matrix.path != 'crates/wit-syntax' && matrix.path != 'crates/wit-compiler'
         with: &download
           pattern: ${{ env.tag }}-*
           merge-multiple: true
@@ -128,6 +160,7 @@ jobs:
           asset_path: packages/*
           overwrite: true
       - uses: actions/github-script@v9
+        if: steps.release.outputs.result == 'true'
         with:
           script: |
             const { repos } = github.rest;
