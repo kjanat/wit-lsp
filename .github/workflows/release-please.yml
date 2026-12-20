@@ -105,21 +105,22 @@ jobs:
       fail-fast: false
       matrix:
         path: ${{ fromJSON(needs.release.outputs.paths) }}
-        runner: [ubuntu-latest, ubuntu-26.04-arm, macos-26-intel, macos-26, windows-latest, windows-11-arm]
-        libc: [native, musl]
+        platform:
+          - runner: ubuntu-latest
+          - runner: ubuntu-latest
+            musl: true
+          - runner: ubuntu-26.04-arm
+          - runner: ubuntu-26.04-arm
+            musl: true
+          - runner: macos-26-intel
+          - runner: macos-26
+          - runner: windows-latest
+          - runner: windows-11-arm
         exclude:
           - path: crates/wit-compiler
           - path: crates/wit-syntax
           - path: plugins/vscode
-          - runner: macos-26-intel
-            libc: musl
-          - runner: macos-26
-            libc: musl
-          - runner: windows-latest
-            libc: musl
-          - runner: windows-11-arm
-            libc: musl
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.platform.runner }}
     cache-mode: write-only
     permissions: &provenance
       contents: read
@@ -137,12 +138,12 @@ jobs:
       - name: Set up the Rust target
         id: rust
         env:
-          LIBC: ${{ matrix.libc }}
+          MUSL: ${{ matrix.platform.musl }}
         shell: bash
         run: |
           rustup install --no-self-update
           target=$(rustc --print host-tuple)
-          if [[ "$LIBC" == musl ]]; then
+          if [[ "$MUSL" == true ]]; then
             sudo apt-get update
             sudo apt-get install -y musl-tools
             target="${target%-gnu}-musl"
