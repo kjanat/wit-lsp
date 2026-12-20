@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { defineConfig } from "tsdown";
 
 export default defineConfig(({ env, watch }) => {
@@ -22,14 +21,6 @@ export default defineConfig(({ env, watch }) => {
             onlyImport: ["vscode"],
         },
         hooks: {
-            // tsdown cleans the output directory between build:prepare and build:before.
-            "build:before"({ options }) {
-                execFileSync(process.env.CARGO || "cargo", [
-                    "install", "--locked", "--path", "../../crates/wit-lsp",
-                    "--root", options.outDir, "--no-track", "--force",
-                    ...(release ? [] : ["--debug"]),
-                ], { stdio: "inherit" });
-            },
             "build:done"() {
                 // VS Code waits for this line before launching the extension host.
                 if (watch) {

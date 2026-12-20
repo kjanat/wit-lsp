@@ -95,7 +95,7 @@
           ],
           "scope": "machine-overridable",
           "default": null,
-          "markdownDescription": "Path to a server or CLI executable. Clear to use the bundled server."
+          "markdownDescription": "Path to a server or CLI executable. Clear to download the matching server from GitHub Releases."
         },
         "wit-language-server.server.mode": {
           "type": "string",
@@ -106,7 +106,7 @@
             "standalone"
           ],
           "default": "auto",
-          "markdownDescription": "How to launch the configured executable. `auto` adds the `language-server` subcommand for all overrides except `wit-lsp` and `wit-lsp.exe`. Select `cli` to always add it or `standalone` to omit it. The bundled server ignores this setting."
+          "markdownDescription": "How to launch the configured executable. `auto` adds the `language-server` subcommand for all overrides except `wit-lsp` and `wit-lsp.exe`. Select `cli` to always add it or `standalone` to omit it. The downloaded server ignores this setting."
         }
       }
     }
@@ -131,5 +131,6 @@
   },
   "engines": {
     "vscode": "^1.151.1"
-  }
+  },
+  "witLspVersion": "0.2.1"
 }

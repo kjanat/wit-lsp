@@ -80,24 +80,28 @@ with the extension installed.
 ## Releasing
 
 [Release Please][release-please] updates the release PR on pushes to `master`
-using [Conventional Commits][conv]. Merge that PR to release. The same
-push run owns the releases for that merge commit. It saves the expected
-tags and SHAs in `release-inputs` before creating releases. It then passes
-release IDs, versions and commit SHAs to the build and publishing jobs.
-Later pushes cannot claim an earlier merge. Pushing a tag starts no builds.
+using [Conventional Commits][conv]. Merge that PR to create the drafts. The
+workflow saves the Release Please outputs as `release-please-outputs` and uses
+their release IDs, versions, and commit SHAs in the downstream jobs. Pushing
+a tag starts no builds.
 
-Each changed binary (`wit-lsp` or `wit-cli`) gets four archives. The VS Code
-extension gets four VSIX files. Both builds target Linux x86-64, macOS x86-64
-and arm64, and Windows x86-64. The uploader verifies all four files before
-publishing each draft. GitHub can create the tag at publication. Only the
+Each changed binary (`wit-lsp` or `wit-cli`) gets four archives for Linux x86-64,
+macOS x86-64 and arm64, and Windows x86-64. The VS Code extension gets one
+universal VSIX after the pinned server release is public and all four server
+archives have SHA-256 digests. The release workflow attests each archive and
+the VSIX before upload. GitHub can create the tag at publication. Only the
 newest stable server is promoted to Latest. The compiler and syntax crates
-have source releases.
+have source releases. The attestation records the workflow invocation. For
+a run that publishes an earlier pending release, use `release-please-outputs`
+to find the exact checkout SHA for each artifact.
 
 GitHub Releases is the default destination. The `RELEASE_SETTINGS` Actions
 variable accepts a JSON object with any of `PUBLISH_GITHUB_RELEASES`,
 `PUBLISH_CRATES_IO`, `PUBLISH_VSCODE_MARKETPLACE` and `PUBLISH_OPEN_VSX`.
-Turning off GitHub publication leaves drafts. Changing a setting does not
-start a release. For first-time Cargo publication, BeepBoop must authorize
+Turning off GitHub publication leaves drafts. The VSIX job still requires
+its pinned server release to be public, and an installed extension keeps that
+pin until the next extension update. Changing a setting does not start a
+release. For first-time Cargo publication, BeepBoop must authorize
 the crate operation on `refs/heads/master` in the `crates-io` environment.
 
 ### Recovering a release
@@ -143,9 +147,9 @@ new release PR if the original inputs cannot be verified.
   before retrying. Existing versions are skipped. If cleanup
   failed or the job stopped early, check for unexpected uploads until the
   short-lived token expires.
-- **VS Code Marketplace and Open VSX.** Check all four targets independently
-  on each registry. Retry with the same VSIX files. The publishers skip
-  duplicate versions.
+- **VS Code Marketplace and Open VSX.** Check the universal VSIX version on
+  each registry. Retry with the same VSIX. The publishers skip duplicate
+  versions.
 
 ### Testing release changes
 
@@ -156,7 +160,7 @@ workspace metadata from the same commit.
 | ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | Ordinary push with no pending release                      | Update the release PR without building packages.                                        |
 | No settings, then each of the 16 flag combinations         | Only GitHub runs by default. Each flag controls its destination independently.          |
-| Both binaries and the extension released                   | Eight archives and four VSIX files use the corresponding release SHAs.                  |
+| Both binaries and the extension released                   | Eight archives and one VSIX use the corresponding release SHAs.                         |
 | Full retry after a partial build                           | Reuse the saved release IDs and build only missing targets.                             |
 | Draft without a Git tag, or tag pointing elsewhere         | The draft can publish. A conflicting tag stops publication.                             |
 | Partial draft, then a rebuild with different bytes         | Missing files upload. A digest mismatch leaves the draft unpublished.                   |

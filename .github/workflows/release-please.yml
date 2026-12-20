@@ -95,8 +95,7 @@ jobs:
     needs: release
     if: >-
       contains(fromJSON(needs.release.outputs.paths), 'crates/wit-cli') ||
-      contains(fromJSON(needs.release.outputs.paths), 'crates/wit-lsp') ||
-      contains(fromJSON(needs.release.outputs.paths), 'plugins/vscode')
+      contains(fromJSON(needs.release.outputs.paths), 'crates/wit-lsp')
     strategy:
       fail-fast: false
       matrix:
@@ -105,8 +104,14 @@ jobs:
         exclude:
           - path: crates/wit-compiler
           - path: crates/wit-syntax
+          - path: plugins/vscode
     runs-on: ${{ matrix.runner }}
     cache-mode: write-only
+    permissions: &provenance
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     env:
       tag: &tag ${{ fromJSON(needs.release.outputs.packages)[format('{0}--tag_name', matrix.path)] }}
       bin: ${{ case(matrix.path == 'crates/wit-cli', 'wit-cli', 'wit-lsp') }}
@@ -124,7 +129,6 @@ jobs:
           echo "host_target=$host_target" >> "$GITHUB_OUTPUT"
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/upload-rust-binary-action@v1
-        if: matrix.path != 'plugins/vscode'
         id: archive
         with:
           bin: ${{ env.bin }}
@@ -135,21 +139,13 @@ jobs:
           include: LICENSE_APACHE.md,LICENSE_MIT.md
           dry-run: true
           dry-run-intended: true
-      - uses: kjanat/mise-action@v6
-        if: &vsix matrix.path == 'plugins/vscode'
+      - uses: actions/attest-build-provenance@v4
         with:
-          install_args: node npm npm:@vscode/vsce
-      - if: *vsix
-        working-directory: plugins/vscode
-        shell: bash
-        run: |
-          npm ci
-          vsix_target=$(node -p 'process.platform + "-" + process.arch')
-          vsce package --no-update-package-json --target "$vsix_target" --out "$tag-$vsix_target.vsix"
+          subject-path: &package ${{ steps.archive.outputs.tar || steps.archive.outputs.zip }}
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.tag }}-${{ matrix.runner }}
-          path: ${{ steps.archive.outputs.tar || steps.archive.outputs.zip || 'plugins/vscode/*.vsix' }}
+          path: *package
           if-no-files-found: error
           overwrite: true
 
@@ -157,15 +153,18 @@ jobs:
     needs: [release, build]
     if: >-
       !cancelled() && !failure() &&
-      needs.release.outputs.github_releases == 'true' && needs.release.outputs.paths != '[]'
+      needs.release.outputs.github_releases == 'true' &&
+      needs.release.outputs.paths != '[]' && needs.release.outputs.paths != '["plugins/vscode"]'
     runs-on: ubuntu-latest
-    permissions:
+    permissions: &publishGithub
       contents: write
     strategy:
       fail-fast: false
       matrix:
         path: ${{ fromJSON(needs.release.outputs.paths) }}
-    environment:
+        exclude:
+          - path: plugins/vscode
+    environment: &githubEnvironment
       name: github-releases
       url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ env.tag }}
     concurrency:
@@ -174,7 +173,9 @@ jobs:
     env:
       tag: *tag
       release_id: ${{ fromJSON(needs.release.outputs.packages)[format('{0}--id', matrix.path)] }}
-    steps:
+      has_assets: ${{ matrix.path == 'crates/wit-cli' || matrix.path == 'crates/wit-lsp' }}
+      upload_url: ${{ fromJSON(needs.release.outputs.packages)[format('{0}--upload_url', matrix.path)] }}
+    steps: &publishRelease
       - name: Check release draft
         uses: actions/github-script@v9
         id: release
@@ -185,7 +186,7 @@ jobs:
             });
             return data.draft;
       - uses: actions/download-artifact@v8
-        if: &assets steps.release.outputs.result == 'true' && matrix.path != 'crates/wit-syntax' && matrix.path != 'crates/wit-compiler'
+        if: &assets steps.release.outputs.result == 'true' && env.has_assets == 'true'
         with: &download
           pattern: ${{ env.tag }}-*
           merge-multiple: true
@@ -193,7 +194,7 @@ jobs:
       - uses: shogo82148/actions-upload-release-asset@v1
         if: *assets
         with:
-          upload_url: ${{ fromJSON(needs.release.outputs.packages)[format('{0}--upload_url', matrix.path)] }}
+          upload_url: ${{ env.upload_url }}
           asset_path: packages/*
           overwrite: true
       - uses: actions/github-script@v9
@@ -211,8 +212,73 @@ jobs:
             }
             await repos.updateRelease({ ...context.repo, release_id: Number(release_id), draft: false, make_latest: String(latest) });
 
+  vsix:
+    needs: [release, github]
+    if: >-
+      !cancelled() && !failure() &&
+      contains(fromJSON(needs.release.outputs.paths), 'plugins/vscode') &&
+      (needs.release.outputs.github_releases == 'true' ||
+       needs.release.outputs.marketplace == 'true' || needs.release.outputs.open_vsx == 'true')
+    runs-on: ubuntu-latest
+    permissions: *provenance
+    env:
+      tag: &extensionTag ${{ fromJSON(needs.release.outputs.packages)['plugins/vscode--tag_name'] }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ fromJSON(needs.release.outputs.packages)['plugins/vscode--sha'] }}
+          persist-credentials: false
+      - name: Check the published language server
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { witLspVersion } = require('./plugins/vscode/package.json');
+            const { serverReleaseArchives } = require('./plugins/vscode/src/release-server.ts');
+            const { data: release } = await github.rest.repos.getReleaseByTag({
+              ...context.repo, tag: `wit-lsp-v${witLspVersion}`,
+            });
+            const uploaded = new Set(release.assets.filter(asset =>
+              asset.state === 'uploaded' && /^sha256:[a-f0-9]{64}$/.test(asset.digest)
+            ).map(asset => asset.name));
+            const missing = serverReleaseArchives.filter(name => !uploaded.has(name));
+            if (release.draft || missing.length) {
+              throw Error(`Release ${release.tag_name} must be public with all four server archives. Missing: ${missing.join(', ')}`);
+            }
+      - uses: kjanat/mise-action@v6
+        with:
+          install_args: node npm npm:@vscode/vsce
+      - working-directory: plugins/vscode
+        run: |
+          npm ci
+          vsce package --no-update-package-json --out "$tag.vsix"
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: &vsixPath plugins/vscode/*.vsix
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.tag }}-vsix
+          path: *vsixPath
+          if-no-files-found: error
+          overwrite: true
+
+  github-vsix:
+    needs: [release, vsix]
+    if: needs.release.outputs.github_releases == 'true'
+    runs-on: ubuntu-latest
+    permissions: *publishGithub
+    environment: *githubEnvironment
+    concurrency:
+      group: publish-plugins/vscode
+      queue: max
+    env:
+      tag: *extensionTag
+      release_id: ${{ fromJSON(needs.release.outputs.packages)['plugins/vscode--id'] }}
+      upload_url: ${{ fromJSON(needs.release.outputs.packages)['plugins/vscode--upload_url'] }}
+      has_assets: "true"
+    steps: *publishRelease
+
   vscode-marketplace:
-    needs: [release, build]
+    needs: [release, vsix]
     if: needs.release.outputs.marketplace == 'true' && contains(fromJSON(needs.release.outputs.paths), 'plugins/vscode')
     environment:
       name: vscode-marketplace
@@ -220,7 +286,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: *oidc
     env: &extension
-      tag: ${{ fromJSON(needs.release.outputs.packages)['plugins/vscode--tag_name'] }}
+      tag: *extensionTag
       version: ${{ fromJSON(needs.release.outputs.packages)['plugins/vscode--version'] }}
     steps: &publishExtension
       - uses: actions/checkout@v7
@@ -254,7 +320,7 @@ jobs:
           publications: ${{ steps.extension.outputs.result }}
 
   open-vsx:
-    needs: [release, build]
+    needs: [release, vsix]
     if: needs.release.outputs.open_vsx == 'true' && contains(fromJSON(needs.release.outputs.paths), 'plugins/vscode')
     environment:
       name: open-vsx
