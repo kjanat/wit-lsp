@@ -20,6 +20,8 @@ jobs:
   rust:
     name: Compile and Test (${{ matrix.os }})
     strategy:
+      fail-fast: true
+      max-parallel: 2
       matrix:
         os:
           - ubuntu-latest
@@ -56,24 +58,21 @@ jobs:
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
       - name: Check Formatting
-        run: cargo fmt --all --verbose --check
+        run: npx -y @kprint/kprint check --allow-no-files --diff-format unified
       - name: Clippy
         run: cargo clippy --workspace --all-targets --verbose --locked -- -D warnings
 
   vscode:
     name: VS Code Plugin
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: plugins/vscode
+    defaults: { run: { working-directory: plugins/vscode } }
     steps:
       - uses: actions/checkout@v7
       - run: rustup install --no-self-update
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
       - uses: kjanat/mise-action@v6
-        with:
-          install_args: node npm
+        with: { install_args: node npm }
       - name: Install JavaScript Dependencies
         run: npm ci
       - name: Test server launch arguments
@@ -111,8 +110,7 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - uses: actions/download-artifact@v8
         with:
           name: coverage-lcov
