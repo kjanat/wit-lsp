@@ -85,9 +85,9 @@ workflow saves the Release Please outputs as `release-please-outputs` and uses
 their release IDs, versions, and commit SHAs in the downstream jobs. Pushing
 a tag starts no builds.
 
-Each changed binary (`wit-lsp` or `wit-cli`) gets four archives for Linux x86-64,
-macOS x86-64 and arm64, and Windows x86-64. The VS Code extension gets one
-universal VSIX after the pinned server release is public and all four server
+Each changed binary (`wit-lsp` or `wit-cli`) gets archives for Linux, macOS,
+and Windows on x86-64 and ARM64. The VS Code extension gets one universal
+VSIX after the pinned server release is public and all expected server
 archives have SHA-256 digests. The release workflow attests each archive and
 the VSIX before upload. GitHub can create the tag at publication. Only the
 newest stable server is promoted to Latest. The compiler and syntax crates
@@ -133,7 +133,7 @@ new release PR if the original inputs cannot be verified.
   releases are read-only on retry. Incorrect immutable downloads require a
   new version. Publish deferred compiler and syntax drafts manually after
   checking their commits. The CLI and server publish independently once
-  their respective four downloads are ready.
+  their respective native downloads are ready.
 - **Deleted draft.** Save a replacement with the same tag. If the tag exists,
   it must resolve to the planned commit. Otherwise, set the draft target
   to the exact commit SHA. Set `REPLACEMENT_DRAFT_ID` in `RELEASE_SETTINGS` to its numeric
@@ -160,7 +160,7 @@ workspace metadata from the same commit.
 | ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | Ordinary push with no pending release                      | Update the release PR without building packages.                                        |
 | No settings, then each of the 16 flag combinations         | Only GitHub runs by default. Each flag controls its destination independently.          |
-| Both binaries and the extension released                   | Eight archives and one VSIX use the corresponding release SHAs.                         |
+| Both binaries and the extension released                   | Twelve archives and one VSIX use the corresponding release SHAs.                        |
 | Full retry after a partial build                           | Reuse the saved release IDs and build only missing targets.                             |
 | Draft without a Git tag, or tag pointing elsewhere         | The draft can publish. A conflicting tag stops publication.                             |
 | Partial draft, then a rebuild with different bytes         | Missing files upload. A digest mismatch leaves the draft unpublished.                   |

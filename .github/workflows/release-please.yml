@@ -105,7 +105,7 @@ jobs:
       fail-fast: false
       matrix:
         path: ${{ fromJSON(needs.release.outputs.paths) }}
-        runner: [ubuntu-latest, macos-26-intel, macos-26, windows-latest]
+        runner: [ubuntu-latest, ubuntu-26.04-arm, macos-26-intel, macos-26, windows-latest, windows-11-arm]
         exclude:
           - path: crates/wit-compiler
           - path: crates/wit-syntax
@@ -247,7 +247,7 @@ jobs:
             ).map(asset => asset.name));
             const missing = serverReleaseArchives.filter(name => !uploaded.has(name));
             if (release.draft || missing.length) {
-              throw Error(`Release ${release.tag_name} must be public with all four server archives. Missing: ${missing.join(', ')}`);
+              throw Error(`Release ${release.tag_name} must be public with all expected server archives. Missing: ${missing.join(', ')}`);
             }
       - uses: kjanat/mise-action@v6
         with:

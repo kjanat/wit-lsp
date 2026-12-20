@@ -3,8 +3,9 @@
 Open a WIT file to start the language server over stdio. On first use, the
 extension downloads the matching `wit-lsp` archive from GitHub Releases and
 checks its SHA-256 digest. The extension host caches the server for later use.
-Prebuilt servers are available for Linux x64, Windows x64, Intel macOS, and
-Apple Silicon. The host needs `tar` to unpack the archive.
+The extension selects an archive for the extension host, including remote
+workspaces. New releases provide x64 and ARM64 archives for Linux (glibc),
+macOS, and Windows. The host needs `tar` to unpack the archive.
 
 ## Extension settings
 

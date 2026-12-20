@@ -6,38 +6,57 @@ import { promisify } from "node:util";
 
 const extract = promisify(execFile);
 const repository = "kjanat/wit-lsp";
-const targets: Record<string, string> = {
-    "darwin-arm64": "aarch64-apple-darwin",
-    "darwin-x64": "x86_64-apple-darwin",
-    "linux-x64": "x86_64-unknown-linux-gnu",
-    "win32-x64": "x86_64-pc-windows-msvc",
-};
+const architectures = new Map<NodeJS.Architecture, string>([
+    ["x64", "x86_64"],
+    ["arm64", "aarch64"],
+]);
 
-function archiveName(target: string): string {
-    return `wit-lsp-${target}.${target.endsWith("-windows-msvc") ? "zip" : "tar.gz"}`;
+const platforms = {
+    darwin: "apple-darwin",
+    linux: "unknown-linux",
+    win32: "pc-windows-msvc",
+} as const;
+
+type LinuxLibc = "gnu" | "musl";
+
+function archiveName(platform: keyof typeof platforms, arch: string, libc?: LinuxLibc): string {
+    const abi = platform === "linux" ? `-${libc ?? "gnu"}` : "";
+    const format = platform === "win32" ? "zip" : "tar.gz";
+    return `wit-lsp-${arch}-${platforms[platform]}${abi}.${format}`;
 }
 
-export const serverReleaseArchives = Object.values(targets).map(archiveName);
+export const serverReleaseArchives = (Object.keys(platforms) as (keyof typeof platforms)[])
+    .flatMap(platform => Array.from(architectures.values(), arch => archiveName(platform, arch)));
+
+function linuxLibc(): LinuxLibc {
+    const { header } = process.report.getReport() as { header: { glibcVersionRuntime?: string } };
+    return header.glibcVersionRuntime ? "gnu" : "musl";
+}
 
 interface Release {
     tag_name: string;
     assets: { name: string; digest: string | null }[];
 }
 
-export function serverReleaseAsset(version: string, platform = process.platform, arch = process.arch) {
+export function serverReleaseAsset(
+    version: string,
+    platform = process.platform,
+    arch = process.arch,
+    libc?: LinuxLibc,
+) {
     if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) {
         throw new Error(`Invalid WIT language server version ${version}`);
     }
 
-    const target = targets[`${platform}-${arch}`];
-    if (!target) {
+    const targetArch = architectures.get(arch);
+    if (!targetArch || (platform !== "darwin" && platform !== "linux" && platform !== "win32")) {
         throw new Error(`No WIT language server release for ${platform}-${arch}`);
     }
 
     const windows = platform === "win32";
     return {
         tag: `wit-lsp-v${version}`,
-        archive: archiveName(target),
+        archive: archiveName(platform, targetArch, platform === "linux" ? libc ?? linuxLibc() : undefined),
         executable: windows ? "wit-lsp.exe" : "wit-lsp",
     };
 }
@@ -67,7 +86,10 @@ export async function provisionServer(version: string, storagePath: string): Pro
     const releaseResponse = await download(`https://api.github.com/repos/${repository}/releases/tags/${tag}`);
     const release = await releaseResponse.json() as Release;
     const asset = release.assets.find(item => item.name === archive);
-    if (release.tag_name !== tag || !asset?.digest) {
+    if (release.tag_name !== tag || !asset) {
+        throw new Error(`Release ${tag} does not include ${archive}`);
+    }
+    if (!asset.digest) {
         throw new Error(`Release ${tag} has no SHA-256 digest for ${archive}`);
     }
 
