@@ -115,7 +115,13 @@ jobs:
         with:
           ref: ${{ fromJSON(needs.release.outputs.packages)[format('{0}--sha', matrix.path)] }}
           persist-credentials: false
-      - run: rustup install --no-self-update
+      - name: Install Rust and read the host target
+        id: rust
+        shell: bash
+        run: |
+          rustup install --no-self-update
+          host_target=$(rustc --print host-tuple)
+          echo "host_target=$host_target" >> "$GITHUB_OUTPUT"
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/upload-rust-binary-action@v1
         if: matrix.path != 'plugins/vscode'
@@ -123,6 +129,7 @@ jobs:
         with:
           bin: ${{ env.bin }}
           package: ${{ env.bin }}
+          target: ${{ steps.rust.outputs.host_target }}
           profile: dist
           locked: true
           include: LICENSE_APACHE.md,LICENSE_MIT.md
