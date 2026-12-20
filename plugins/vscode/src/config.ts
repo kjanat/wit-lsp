@@ -18,7 +18,7 @@ export interface ServerConfig {
 };
 
 export function serverArgs(config?: Partial<ServerConfig>): string[] {
-    // The bundle is always standalone. Preserve the old CLI invocation for
+    // The downloaded server is standalone. Preserve the old CLI invocation for
     // custom paths unless they name wit-lsp or explicitly opt out.
     if (!config?.path || config.mode === "standalone") {
         return [];

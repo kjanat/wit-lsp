@@ -13,12 +13,13 @@ export async function activate(context: ExtensionContext) {
 	const config = workspace.getConfiguration("wit-language-server");
 	const serverConfig: Partial<ServerConfig> | undefined = config.get("server");
 
-	let serverOptions = await loadServerOptions(context, serverConfig);
-
-	if (!serverOptions) {
-		// No binary available
-		await window.showWarningMessage(
-			`No language server binary available. Set "wit-language-server.server.path" to a "wit-lsp" executable.`,
+	let serverOptions;
+	try {
+		serverOptions = await loadServerOptions(context, serverConfig);
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		await window.showErrorMessage(
+			`Unable to start wit-lsp. ${message}. You can set "wit-language-server.server.path" to a local executable.`,
 		);
 		return;
 	}

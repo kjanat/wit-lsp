@@ -11,7 +11,14 @@
             "component": "wit-cli"
         },
         "crates/wit-lsp": {
-            "component": "wit-lsp"
+            "component": "wit-lsp",
+            "extra-files": [
+                {
+                    "path": "/plugins/vscode/package.json",
+                    "type": "json",
+                    "jsonpath": "$.witLspVersion"
+                }
+            ]
         },
         "crates/wit-syntax": {
             "component": "wit-syntax"

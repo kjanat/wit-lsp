@@ -35,6 +35,39 @@ jobs:
           git config --global core.autocrlf false
           git config --global core.eol lf
       - uses: actions/checkout@v7
+      - name: Check the release PR's language server pin
+        if: >-
+          matrix.os == 'ubuntu-latest' &&
+          github.event_name == 'pull_request' &&
+          github.head_ref == 'release-please--branches--master' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v9
+        env:
+          RELEASE_SETTINGS: ${{ vars.RELEASE_SETTINGS || '{}' }}
+        with:
+          script: |
+            const settings = JSON.parse(process.env.RELEASE_SETTINGS);
+            const publishGitHub = String(settings.PUBLISH_GITHUB_RELEASES) !== 'false';
+            if (!publishGitHub && String(settings.PUBLISH_VSCODE_MARKETPLACE) !== 'true' &&
+                String(settings.PUBLISH_OPEN_VSX) !== 'true') return;
+
+            const path = '.github/release-please/manifest.json';
+            const versions = require(`./${path}`);
+            const { data: file } = await github.rest.repos.getContent({
+              ...context.repo, path, ref: context.payload.pull_request.base.sha,
+            });
+            const previous = JSON.parse(Buffer.from(file.content, 'base64'));
+            if (versions['plugins/vscode'] === previous['plugins/vscode']) return;
+
+            const { witLspVersion } = require('./plugins/vscode/package.json');
+            const server = versions['crates/wit-lsp'];
+            if (publishGitHub && server === witLspVersion && server !== previous['crates/wit-lsp']) return;
+
+            const { checkServerRelease } = require('./plugins/vscode/src/release-server.ts');
+            const { data: release } = await github.rest.repos.getReleaseByTag({
+              ...context.repo, tag: `wit-lsp-v${witLspVersion}`,
+            });
+            checkServerRelease(release);
       - run: rustup install --no-self-update
       - name: Install Nextest
         uses: taiki-e/install-action@nextest

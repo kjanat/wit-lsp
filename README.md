@@ -40,17 +40,18 @@ This fork renames the upstream `wit` command to `wit-cli` and adds a standalone
 `wit-lsp` executable. Configure your editor to run `wit-lsp --stdio`
 with `LISTEN`, `CONNECT`, and `STDIO` unset.
 
-Prebuilt binaries are planned for [GitHub Releases](https://github.com/kjanat/wit-lsp/releases).
-For now, install either tool from source with Cargo.
+Prebuilt binaries are available from [GitHub Releases](https://github.com/kjanat/wit-lsp/releases).
+You can also install either tool from source with Cargo.
 
 ```sh
 cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked wit-lsp
 cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked wit-cli
 ```
 
-In VS Code, clear `wit-language-server.server.path` to use the bundled server
-or set it to the path of `wit-lsp`. The extension adds `language-server` for
-other executable names, including renamed CLIs and wrappers. For a renamed
+In VS Code, the extension downloads the server from GitHub Releases on first use.
+Set `wit-language-server.server.path` to use a local executable. The extension
+adds `language-server` for other executable names, including renamed CLIs and
+wrappers. For a renamed
 standalone server, set `wit-language-server.server.mode` to `standalone`.
 Reload the window after changing either [setting](plugins/vscode/README.md).
 

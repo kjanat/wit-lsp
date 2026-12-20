@@ -80,62 +80,46 @@ with the extension installed.
 ## Releasing
 
 [Release Please][release-please] updates the release PR on pushes to `master`
-using [Conventional Commits][conv]. Merge that PR to release. The same
-push run owns the releases for that merge commit. It saves the expected
-tags and SHAs in `release-inputs` before creating releases. It then passes
-release IDs, versions and commit SHAs to the build and publishing jobs.
-Later pushes cannot claim an earlier merge. Pushing a tag starts no builds.
+using [Conventional Commits][conv]. Merge that PR to create the drafts. The
+workflow saves the Release Please outputs as `release-please-outputs` and uses
+their release IDs, versions, and commit SHAs in the downstream jobs. Pushing
+a tag starts no builds.
 
-Each changed binary (`wit-lsp` or `wit-cli`) gets four archives. The VS Code
-extension gets four VSIX files. Both builds target Linux x86-64, macOS x86-64
-and arm64, and Windows x86-64. The uploader verifies all four files before
-publishing each draft. GitHub can create the tag at publication. Only the
-newest stable server is promoted to Latest. The compiler and syntax crates
-have source releases.
+Each changed binary (`wit-lsp` or `wit-cli`) gets archives for Linux, macOS,
+and Windows on x86-64 and ARM64, with glibc and musl builds for Linux.
+The VS Code extension gets one universal VSIX after the pinned server release
+is public and all expected server archives have SHA-256 digests. The release
+workflow attests each archive and the VSIX before upload. GitHub can create
+the tag at publication. Only the newest stable server is promoted to Latest.
+The compiler and syntax crates have source releases. The attestation records
+the workflow invocation. For a run that publishes an earlier pending release,
+use `release-please-outputs` to find the exact checkout SHA for each artifact.
 
 GitHub Releases is the default destination. The `RELEASE_SETTINGS` Actions
 variable accepts a JSON object with any of `PUBLISH_GITHUB_RELEASES`,
 `PUBLISH_CRATES_IO`, `PUBLISH_VSCODE_MARKETPLACE` and `PUBLISH_OPEN_VSX`.
-Turning off GitHub publication leaves drafts. Changing a setting does not
-start a release. For first-time Cargo publication, BeepBoop must authorize
+Turning off GitHub publication leaves drafts. The VSIX job still requires
+its pinned server release to be public, and an installed extension keeps that
+pin until the next extension update. Changing a setting does not start a
+release. For first-time Cargo publication, BeepBoop must authorize
 the crate operation on `refs/heads/master` in the `crates-io` environment.
 
 ### Recovering a release
 
-Use **Re-run failed jobs** on the original Release Please run. For a full
-retry or to enable another destination, choose **Re-run all jobs**. The
-run reuses its `release-plan` artifact and existing platform artifacts.
-Missing builds use the recorded commit, even if `master` has moved.
-Retain both plan artifacts and downloads until every destination is confirmed.
+Use **Re-run failed jobs** on the original Release Please run. **Re-run all
+jobs** restores release IDs and commit SHAs from that run's
+`release-please-outputs` artifact and rebuilds from those commits.
 
-If creation stopped before the plan was saved, retry the original run.
-The workflow reconciles every saved input against existing releases. If
-it reports missing tags after the PR labels changed, recreate those drafts
-at the recorded commit and retry. Check each destination separately.
-Avoid concurrent edits. The uploader checks the published tag and assets
-again after publication, but cannot undo an immutable release.
+If draft creation finished before the artifact was saved and Release Please
+already cleared the pending label, a push or dispatch recovers the draft IDs
+using the original release PR's merge commit and its version manifest.
+This also works after the [30-day rerun window][rerun-workflows]. With GitHub
+publication disabled, use an original-run retry to resume the other destinations
+while leaving the drafts unpublished.
 
-After [30 days](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
-GitHub no longer allows a rerun. Recover manually from the original merge
-and archived inputs. Compare each tag with its recorded SHA, rebuild any
-missing downloads at that SHA, and verify all platforms and digests before
-publishing drafts. For registries, publish only missing versions through
-an authorized maintainer account. First-time crate publication requires
-a maintainer token when the original BeepBoop run is unavailable. Use a
-new release PR if the original inputs cannot be verified.
-
-- **GitHub.** Retries fill gaps in drafts and verify SHA-256 digests. Remove
-  stale draft files manually if a rebuild changed their bytes. Published
-  releases are read-only on retry. Incorrect immutable downloads require a
-  new version. Publish deferred compiler and syntax drafts manually after
-  checking their commits. The CLI and server publish independently once
-  their respective four downloads are ready.
-- **Deleted draft.** Save a replacement with the same tag. If the tag exists,
-  it must resolve to the planned commit. Otherwise, set the draft target
-  to the exact commit SHA. Set `REPLACEMENT_DRAFT_ID` in `RELEASE_SETTINGS` to its numeric
-  release ID and retry the failed upload. The uploader uses this ID only
-  if the original returns HTTP 404. It verifies the tag and commit before
-  uploading anything. Remove the setting after recovery.
+- **GitHub.** Retries upload to the recorded draft ID. Public releases are
+  skipped on retry. Correcting assets on an immutable release requires a
+  new version.
 - **crates.io.** Each job waits for the preceding crate in dependency order
   (syntax, compiler, server, CLI). Unchanged crates are skipped. First
   publication through BeepBoop requires the original run at the release
@@ -143,9 +127,12 @@ new release PR if the original inputs cannot be verified.
   before retrying. Existing versions are skipped. If cleanup
   failed or the job stopped early, check for unexpected uploads until the
   short-lived token expires.
-- **VS Code Marketplace and Open VSX.** Check all four targets independently
-  on each registry. Retry with the same VSIX files. The publishers skip
-  duplicate versions.
+- **VS Code Marketplace and Open VSX.** Check the universal VSIX version on
+  each registry. Retry with the same VSIX. The publishers skip duplicate
+  versions. Release PRs that package a VSIX must pin a complete published
+  server release or include the pinned server release in the same PR with
+  GitHub publication enabled. A retry uses the original extension commit
+  and its recorded pin.
 
 ### Testing release changes
 
@@ -156,20 +143,18 @@ workspace metadata from the same commit.
 | ---------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | Ordinary push with no pending release                      | Update the release PR without building packages.                                        |
 | No settings, then each of the 16 flag combinations         | Only GitHub runs by default. Each flag controls its destination independently.          |
-| Both binaries and the extension released                   | Eight archives and four VSIX files use the corresponding release SHAs.                  |
-| Full retry after a partial build                           | Reuse the saved release IDs and build only missing targets.                             |
-| Draft without a Git tag, or tag pointing elsewhere         | The draft can publish. A conflicting tag stops publication.                             |
-| Partial draft, then a rebuild with different bytes         | Missing files upload. A digest mismatch leaves the draft unpublished.                   |
-| Published release with one file missing or changed         | Retry fails without writing. Matching files pass.                                       |
-| VSIX with a different publisher, name or version           | Publishing stops before any registry upload.                                            |
+| Both binaries and the extension released                   | Sixteen archives and one VSIX use the corresponding release SHAs.                       |
+| Full retry after a partial build                           | Restore the saved release IDs and build from the recorded commits.                      |
+| Draft creation finished without a checkpoint or pending PR | Restore the existing release IDs and the original checkout commit.                      |
+| Published release rerun                                    | Skip GitHub asset uploads for the published release.                                    |
+| Extension-only release PR pins a server missing an archive | Required Linux CI fails before the PR can create a VSIX draft.                          |
 | Compiler and CLI only                                      | Compiler publishes first. Its failure blocks the CLI even though the server is skipped. |
-| Server platform fails, CLI complete                        | The CLI can publish independently.                                                      |
-| Replacement draft with a tag and a branch target           | Accept a matching tag commit. Reject a moved tag before uploading or publishing.        |
-| Missing release ID and a replacement on a different commit | Retry refuses the replacement before uploading.                                         |
+| Unrelated GitHub publication fails, pinned server complete | VSIX packaging can proceed.                                                             |
 | First publication from a later push                        | BeepBoop stops before requesting credentials.                                           |
 | Token revocation fails after upload                        | The job fails. Retrying skips the published version.                                    |
 
 [conv]: https://www.conventionalcommits.org/en/v1.0.0/
+[rerun-workflows]: https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs
 [fast-rust-builds]: https://matklad.github.io/2021/09/04/fast-rust-builds.html
 [ls]: https://code.visualstudio.com/api/language-extensions/language-server-extension-guide
 [release-please]: https://github.com/googleapis/release-please

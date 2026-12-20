@@ -1,8 +1,9 @@
-import { deepStrictEqual } from "node:assert";
+import { deepStrictEqual, throws } from "node:assert";
 import { test } from "node:test";
 import { serverArgs } from "../config";
+import { serverReleaseAsset } from "../release-server";
 
-test("the bundle and wit-lsp receive no subcommand", () => {
+test("the default server and wit-lsp receive no subcommand", () => {
     deepStrictEqual(serverArgs(), []);
     deepStrictEqual(serverArgs({ path: null, mode: "cli" }), []);
     for (const path of ["wit-lsp", "/bin/wit-lsp", "C:\\Tools\\WIT-LSP.EXE"]) {
@@ -19,4 +20,10 @@ test("existing CLI overrides, renamed binaries and wrappers keep the subcommand"
 test("explicit modes override the executable name", () => {
     deepStrictEqual(serverArgs({ path: "/bin/my-wit", mode: "standalone" }), []);
     deepStrictEqual(serverArgs({ path: "wit-lsp.exe", mode: "cli" }), ["language-server"]);
+});
+
+test("paths and unsupported platforms cannot select a release archive", () => {
+    throws(() => serverReleaseAsset("../main", "linux", "x64"), /Invalid WIT/);
+    throws(() => serverReleaseAsset("0.2.1", "linux", "s390x"), /No WIT/);
+    throws(() => serverReleaseAsset("0.2.1", "freebsd", "x64"), /No WIT/);
 });

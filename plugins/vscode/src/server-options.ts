@@ -2,11 +2,10 @@ import * as path from "path";
 import * as fs from "fs";
 import { ExtensionContext, ExtensionMode } from "vscode";
 import { Executable, TransportKind } from "vscode-languageclient/node";
-import { platform } from "process";
 
 import { ServerConfig, serverArgs } from "./config";
 
-const exeSuffix = platform === "win32" ? ".exe" : "";
+import { provisionServer } from "./release-server";
 
 /**
  * Load the configuration for starting the server executable.
@@ -21,19 +20,11 @@ export async function loadServerOptions(
 
     switch (context.extensionMode) {
         case ExtensionMode.Production:
-            let exePath = config?.path;
-
-            if (!exePath) {
-                exePath = path.resolve(
-                    context.extensionPath,
-                    "dist",
-                    "bin",
-                    "wit-lsp" + exeSuffix,
-                );
-            }
-
             return {
-                command: exePath,
+                command: config?.path || await provisionServer(
+                    context.extension.packageJSON.witLspVersion,
+                    context.globalStorageUri.fsPath,
+                ),
                 args: serverArgs(config),
                 options: { env },
                 transport: TransportKind.stdio,
