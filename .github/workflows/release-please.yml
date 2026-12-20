@@ -240,7 +240,7 @@ jobs:
   vsix:
     needs: [release, github]
     if: >-
-      !cancelled() && !failure() &&
+      !cancelled() && needs.release.result == 'success' &&
       contains(fromJSON(needs.release.outputs.paths), 'plugins/vscode') &&
       (needs.release.outputs.github_releases == 'true' ||
        needs.release.outputs.marketplace == 'true' || needs.release.outputs.open_vsx == 'true')

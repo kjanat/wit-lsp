@@ -106,40 +106,21 @@ the crate operation on `refs/heads/master` in the `crates-io` environment.
 
 ### Recovering a release
 
-Use **Re-run failed jobs** on the original Release Please run. For a full
-retry or to enable another destination, choose **Re-run all jobs**. The
-run reuses its `release-plan` artifact and existing platform artifacts.
-Missing builds use the recorded commit, even if `master` has moved.
-Retain both plan artifacts and downloads until every destination is confirmed.
+Use **Re-run failed jobs** on the original Release Please run. **Re-run all
+jobs** restores release IDs and commit SHAs from that run's
+`release-please-outputs` artifact and rebuilds from those commits.
 
-If creation stopped before the plan was saved, retry the original run.
-The workflow reconciles every saved input against existing releases. If
-it reports missing tags after the PR labels changed, recreate those drafts
-at the recorded commit and retry. Check each destination separately.
-Avoid concurrent edits. The uploader checks the published tag and assets
-again after publication, but cannot undo an immutable release.
+If draft creation finished before the artifact was saved and Release Please
+already cleared the pending label, later runs pause planning at the drafts.
+Recover the drafts manually from the original release PR's merge commit.
+The same applies after the [30-day rerun window][rerun-workflows].
+Check the commit and all expected files before publishing each draft. If
+the recorded inputs are wrong, discard the affected unpublished draft and
+use a new release PR with the corrected inputs.
 
-After [30 days](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
-GitHub no longer allows a rerun. Recover manually from the original merge
-and archived inputs. Compare each tag with its recorded SHA, rebuild any
-missing downloads at that SHA, and verify all platforms and digests before
-publishing drafts. For registries, publish only missing versions through
-an authorized maintainer account. First-time crate publication requires
-a maintainer token when the original BeepBoop run is unavailable. Use a
-new release PR if the original inputs cannot be verified.
-
-- **GitHub.** Retries fill gaps in drafts and verify SHA-256 digests. Remove
-  stale draft files manually if a rebuild changed their bytes. Published
-  releases are read-only on retry. Incorrect immutable downloads require a
-  new version. Publish deferred compiler and syntax drafts manually after
-  checking their commits. The CLI and server publish independently once
-  their respective native downloads are ready.
-- **Deleted draft.** Save a replacement with the same tag. If the tag exists,
-  it must resolve to the planned commit. Otherwise, set the draft target
-  to the exact commit SHA. Set `REPLACEMENT_DRAFT_ID` in `RELEASE_SETTINGS` to its numeric
-  release ID and retry the failed upload. The uploader uses this ID only
-  if the original returns HTTP 404. It verifies the tag and commit before
-  uploading anything. Remove the setting after recovery.
+- **GitHub.** Retries upload to the recorded draft ID. Public releases are
+  skipped on retry. Correcting assets on an immutable release requires a
+  new version.
 - **crates.io.** Each job waits for the preceding crate in dependency order
   (syntax, compiler, server, CLI). Unchanged crates are skipped. First
   publication through BeepBoop requires the original run at the release
@@ -149,7 +130,10 @@ new release PR if the original inputs cannot be verified.
   short-lived token expires.
 - **VS Code Marketplace and Open VSX.** Check the universal VSIX version on
   each registry. Retry with the same VSIX. The publishers skip duplicate
-  versions.
+  versions. If the pinned server is unpublished, finish publishing it before
+  retrying. If the pin points to an immutable release with missing archives,
+  release a new server version and package a new VSIX with the updated pin.
+  A retry uses the original extension commit and its recorded pin.
 
 ### Testing release changes
 
@@ -161,19 +145,17 @@ workspace metadata from the same commit.
 | Ordinary push with no pending release                      | Update the release PR without building packages.                                        |
 | No settings, then each of the 16 flag combinations         | Only GitHub runs by default. Each flag controls its destination independently.          |
 | Both binaries and the extension released                   | Sixteen archives and one VSIX use the corresponding release SHAs.                       |
-| Full retry after a partial build                           | Reuse the saved release IDs and build only missing targets.                             |
-| Draft without a Git tag, or tag pointing elsewhere         | The draft can publish. A conflicting tag stops publication.                             |
-| Partial draft, then a rebuild with different bytes         | Missing files upload. A digest mismatch leaves the draft unpublished.                   |
-| Published release with one file missing or changed         | Retry fails without writing. Matching files pass.                                       |
-| VSIX with a different publisher, name or version           | Publishing stops before any registry upload.                                            |
+| Full retry after a partial build                           | Restore the saved release IDs and build from the recorded commits.                      |
+| Draft creation finished without a checkpoint or pending PR | Planning pauses until the stranded drafts are handled.                                  |
+| Published release rerun                                    | Skip GitHub asset uploads for the published release.                                    |
+| VSIX pin is missing a server archive                       | Packaging stops before any registry upload.                                             |
 | Compiler and CLI only                                      | Compiler publishes first. Its failure blocks the CLI even though the server is skipped. |
-| Server platform fails, CLI complete                        | The CLI can publish independently.                                                      |
-| Replacement draft with a tag and a branch target           | Accept a matching tag commit. Reject a moved tag before uploading or publishing.        |
-| Missing release ID and a replacement on a different commit | Retry refuses the replacement before uploading.                                         |
+| Unrelated GitHub publication fails, pinned server complete | VSIX packaging can proceed.                                                             |
 | First publication from a later push                        | BeepBoop stops before requesting credentials.                                           |
 | Token revocation fails after upload                        | The job fails. Retrying skips the published version.                                    |
 
 [conv]: https://www.conventionalcommits.org/en/v1.0.0/
+[rerun-workflows]: https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs
 [fast-rust-builds]: https://matklad.github.io/2021/09/04/fast-rust-builds.html
 [ls]: https://code.visualstudio.com/api/language-extensions/language-server-extension-guide
 [release-please]: https://github.com/googleapis/release-please
