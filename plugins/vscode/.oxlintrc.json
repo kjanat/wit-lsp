@@ -1,9 +1,9 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "rules": {
-    "curly": "warn",
-    "eqeqeq": "warn",
-    "no-throw-literal": "warn"
-  },
-  "ignorePatterns": ["out", "dist"]
+    "$schema": "./node_modules/oxlint/configuration_schema.json",
+    "rules": {
+        "curly": "warn",
+        "eqeqeq": "warn",
+        "no-throw-literal": "warn"
+    },
+    "ignorePatterns": ["out", "dist"]
 }
