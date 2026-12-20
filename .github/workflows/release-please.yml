@@ -48,28 +48,14 @@ jobs:
       fail-fast: false
       matrix:
         path: ${{ fromJSON(needs.release.outputs.paths) }}
-        platform:
-          - runner: ubuntu-latest
-            rust_target: x86_64-unknown-linux-gnu
-            vsix_target: linux-x64
-          - runner: macos-26-intel
-            rust_target: x86_64-apple-darwin
-            vsix_target: darwin-x64
-          - runner: macos-26
-            rust_target: aarch64-apple-darwin
-            vsix_target: darwin-arm64
-          - runner: windows-latest
-            rust_target: x86_64-pc-windows-msvc
-            vsix_target: win32-x64
+        runner: [ubuntu-latest, macos-26-intel, macos-26, windows-latest]
         exclude:
           - path: crates/wit-compiler
           - path: crates/wit-syntax
-    runs-on: ${{ matrix.platform.runner }}
+    runs-on: ${{ matrix.runner }}
     cache-mode: write-only
     env:
-      ${{ insert }}: ${{ matrix.platform }}
       tag: &tag ${{ fromJSON(needs.release.outputs.packages)[format('{0}--tag_name', matrix.path)] }}
-      CARGO_BUILD_TARGET: ${{ matrix.platform.rust_target }}
       bin: ${{ case(matrix.path == 'crates/wit-cli', 'wit-cli', 'wit-lsp') }}
     steps:
       - uses: actions/checkout@v7
@@ -84,7 +70,6 @@ jobs:
         with:
           bin: ${{ env.bin }}
           package: ${{ env.bin }}
-          target: ${{ env.rust_target }}
           profile: dist
           locked: true
           include: LICENSE_APACHE.md,LICENSE_MIT.md
@@ -99,10 +84,11 @@ jobs:
         shell: bash
         run: |
           npm ci
+          vsix_target=$(node -p 'process.platform + "-" + process.arch')
           vsce package --no-update-package-json --target "$vsix_target" --out "$tag-$vsix_target.vsix"
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.tag }}-${{ env.rust_target }}
+          name: ${{ env.tag }}-${{ matrix.runner }}
           path: ${{ steps.archive.outputs.tar || steps.archive.outputs.zip || 'plugins/vscode/*.vsix' }}
           if-no-files-found: error
           overwrite: true
