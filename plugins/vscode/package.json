@@ -132,5 +132,19 @@
   "engines": {
     "vscode": "^1.151.1"
   },
-  "witLspVersion": "0.2.1"
+  "witLspVersion": "0.2.1",
+  "overrides": {
+    "@vscode/test-cli": {
+      "glob": "14.0.6",
+      "minimatch": "11.0.19"
+    },
+    "mocha": {
+      "glob": "14.0.6",
+      "minimatch": "11.0.19"
+    },
+    "test-exclude": {
+      "glob": "14.0.6",
+      "minimatch": "11.0.19"
+    }
+  }
 }
