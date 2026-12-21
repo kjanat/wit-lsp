@@ -115,6 +115,20 @@
     "onLanguage:wit",
     "workspaceContains:**/*.wit"
   ],
+  "overrides": {
+    "@vscode/test-cli": {
+      "glob": ">=14.0.6",
+      "minimatch": ">=11.0.8"
+    },
+    "mocha": {
+      "glob": ">=14.0.6",
+      "minimatch": ">=11.0.8"
+    },
+    "test-exclude": {
+      "glob": ">=14.0.6",
+      "minimatch": ">=11.0.8"
+    }
+  },
   "dependencies": {
     "markdown-it": "^15.1.1",
     "vscode-languageclient": "^12.0.0"
