@@ -85,9 +85,15 @@ If mise manages the binary for the project, let Zed invoke mise directly:
 {
   "lsp": {
     "wit": {
-      "binary": { 
+      "binary": {
         "path": "mise",
-        "arguments": ["exec", "github:kjanat/wit-lsp[version_prefix='wit-lsp-v']", "--", "wit-lsp", "--stdio"]
+        "arguments": [
+          "exec",
+          "github:kjanat/wit-lsp[version_prefix='wit-lsp-v']",
+          "--",
+          "wit-lsp",
+          "--stdio"
+        ]
         // this also works:
         // "arguments": ["exec", "github:kjanat/wit-lsp[version_prefix='wit-cli-v']", "--", "wit-cli", "language-server", "--stdio"]
       }

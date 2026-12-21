@@ -38,6 +38,11 @@ useTabs = true
 files       = [".vscode/extensions.json", "**/package.json", "**/diagnostics.json"]
 indentWidth = 2
 
+[[markdown.overrides]]
+files                   = ["**/README.md"]
+"codeBlock.useTabs"     = false
+"codeBlock.indentWidth" = 2
+
 [yaml]
 printWidth = 160
 
