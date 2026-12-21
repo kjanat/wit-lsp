@@ -1,6 +1,6 @@
 [package]
 name                 = "wit-syntax"
-version              = "0.1.0"
+version              = "0.2.0"
 authors.workspace    = true
 edition.workspace    = true
 description          = "Strongly-typed wrappers around tree_sitter_wit's Concrete Syntax Tree"

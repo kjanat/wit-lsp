@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/kjanat/wit-lsp/compare/wit-syntax-v0.1.0...wit-syntax-v0.2.0) (2026-12-21)
+
+
+### Features
+
+* native ARM64 release assets ([#28](https://github.com/kjanat/wit-lsp/issues/28)) ([83decef](https://github.com/kjanat/wit-lsp/commit/83decef90f9ee1017edccc33d845bda813e67117))
+
 ## 0.1.0 (2026-12-20)
 
 ### ⚠ BREAKING CHANGES

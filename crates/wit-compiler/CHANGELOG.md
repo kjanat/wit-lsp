@@ -4,6 +4,20 @@ All notable changes to `wit-compiler` will be documented in this file.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.4.0](https://github.com/kjanat/wit-lsp/compare/wit-compiler-v0.3.0...wit-compiler-v0.4.0) (2026-12-21)
+
+
+### Features
+
+* native ARM64 release assets ([#28](https://github.com/kjanat/wit-lsp/issues/28)) ([83decef](https://github.com/kjanat/wit-lsp/commit/83decef90f9ee1017edccc33d845bda813e67117))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * wit-syntax bumped from 0.1.0 to 0.2.0
+
 ## [0.3.0](https://github.com/kjanat/wit-lsp/compare/wit-compiler-v0.2.0...wit-compiler-v0.3.0) (2026-12-20)
 
 ### ⚠ BREAKING CHANGES

@@ -1012,7 +1012,7 @@ dependencies = [
 
 [[package]]
 name = "integration-tests"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "clap",
  "codespan-reporting",
@@ -2241,7 +2241,7 @@ dependencies = [
 
 [[package]]
 name = "wit-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "build-info",
  "build-info-build",
@@ -2262,7 +2262,7 @@ dependencies = [
 
 [[package]]
 name = "wit-compiler"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "codespan-reporting",
  "im",
@@ -2279,7 +2279,7 @@ dependencies = [
 
 [[package]]
 name = "wit-lsp"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "ahash",
  "clap",
@@ -2305,7 +2305,7 @@ dependencies = [
 
 [[package]]
 name = "wit-syntax"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "tree-sitter",
  "tree-sitter-wit",
