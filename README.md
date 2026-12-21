@@ -46,16 +46,72 @@ cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked w
 
 ## Editors
 
-- **VS Code:** Install the fork's WIT Language Server VSIX from [GitHub Releases][releases].
-  It downloads the matching server on first use. Set `wit-language-server.server.path`
-  to use an installed binary instead. If you renamed the standalone server, set
-  `wit-language-server.server.mode` to `standalone`. Reload the window after changing
-  either [setting](plugins/vscode/README.md).
-- **Zed:** The [WIT extension][zed-wit] looks for `wit` on PATH and starts it with
-  `serve`. It won't find the fork's `wit-cli` or `wit-lsp` by name. The fork's
-  CLI still accepts `serve` as an alias for `language-server`. [chiploom/zed-wit][chiploom-zed-wit]
-  is a separate development extension with its own server.
-- **Other LSP clients:** Run `wit-lsp --stdio` with `LISTEN`, `CONNECT`, and `STDIO` unset.
+### VS Code
+
+Install the fork's WIT Language Server VSIX from [GitHub Releases][releases]. It
+downloads the matching server on first use. Set `wit-language-server.server.path`
+to use an installed binary instead. If you renamed the standalone server, set
+`wit-language-server.server.mode` to `standalone`. Reload the window after changing
+either [setting](plugins/vscode/README.md).
+
+### Zed
+
+Install the [WIT extension][zed-wit] and choose one of these examples for
+`.zed/settings.json`. The server ID is `wit`. Without an override, the extension
+looks for `wit` on PATH and runs `wit serve`.
+
+If `wit-lsp` is already on Zed's PATH:
+
+```json
+{
+    "lsp": {
+        "wit": {
+            "binary": {
+                "path": "wit-lsp",
+                "arguments": ["--stdio"]
+            }
+        }
+    }
+}
+```
+
+To use the installed CLI instead, set `"path": "wit-cli"` and
+`"arguments": ["language-server", "--stdio"]`. If Zed cannot find an executable
+on PATH, use its absolute path.
+
+If mise manages the binary for the project, let Zed invoke mise directly:
+
+```json
+{
+    "lsp": {
+        "wit": {
+            "binary": {
+                "path": "mise",
+                "arguments": [
+                    "exec",
+                    "wit-cli",
+                    "--",
+                    "wit-cli",
+                    "language-server",
+                    "--stdio"
+                ]
+            }
+        }
+    }
+}
+```
+
+Without the alias in `mise.toml`, replace the first `wit-cli` in the arguments
+with `github:kjanat/wit-lsp[version_prefix='wit-cli-v']`. To launch the standalone
+server through mise, use `["exec", "wit-lsp", "--", "wit-lsp", "--stdio"]`
+with the `wit-lsp` alias above.
+
+[chiploom/zed-wit][chiploom-zed-wit] is a separate development extension with its
+own server.
+
+### Other LSP clients
+
+Run `wit-lsp --stdio` with `LISTEN`, `CONNECT`, and `STDIO` unset.
 
 ## Features
 
