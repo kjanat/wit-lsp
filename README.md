@@ -62,16 +62,16 @@ looks for `wit` on PATH and runs `wit serve`.
 
 If `wit-lsp` is already on Zed's PATH:
 
-```json
+```jsonc
 {
-    "lsp": {
-        "wit": {
-            "binary": {
-                "path": "wit-lsp",
-                "arguments": ["--stdio"]
-            }
-        }
+  "lsp": {
+    "wit": {
+      "binary": {
+        "path": "wit-lsp",
+        "arguments": ["--stdio"]
+      }
     }
+  }
 }
 ```
 
@@ -81,23 +81,18 @@ on PATH, use its absolute path.
 
 If mise manages the binary for the project, let Zed invoke mise directly:
 
-```json
+```jsonc
 {
-    "lsp": {
-        "wit": {
-            "binary": {
-                "path": "mise",
-                "arguments": [
-                    "exec",
-                    "wit-cli",
-                    "--",
-                    "wit-cli",
-                    "language-server",
-                    "--stdio"
-                ]
-            }
-        }
+  "lsp": {
+    "wit": {
+      "binary": { 
+        "path": "mise",
+        "arguments": ["exec", "github:kjanat/wit-lsp[version_prefix='wit-lsp-v']", "--", "wit-lsp", "--stdio"]
+        // this also works:
+        // "arguments": ["exec", "github:kjanat/wit-lsp[version_prefix='wit-cli-v']", "--", "wit-cli", "language-server", "--stdio"]
+      }
     }
+  }
 }
 ```
 
