@@ -5,9 +5,68 @@
 
 ([API Docs][api-docs] | [Code Coverage][coverage] | [Error Code Index][error-codes])
 
-An alternative Language Server implementation for [WIT][wit].
+A language server for [WIT][wit], the interface definition language of the
+WebAssembly Component Model. This is a fork of
+[Michael-F-Bryan's wit-lsp][upstream].
+
+## Install
+
+Use `wit-lsp` in your editor. Install `wit-cli` if you also want the WIT command-line
+tool. The fork ships them as separate executables; the upstream CLI was named
+`wit`.
+
+### mise
+
+Add this to `mise.toml` to install both tools from [GitHub Releases][releases]:
+
+```toml
+[tools]
+wit-cli = "latest"
+wit-lsp = "latest"
+
+[tool_alias]
+wit-cli = "github:kjanat/wit-lsp[version_prefix='wit-cli-v']"
+wit-lsp = "github:kjanat/wit-lsp[version_prefix='wit-lsp-v']"
+```
+
+```sh
+mise install
+mise exec -- wit-lsp --version
+mise exec -- wit-cli --version
+```
+
+### Cargo
+
+To build from source, for example on a platform without a release archive:
+
+```sh
+cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked wit-lsp
+cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked wit-cli
+```
+
+## Editors
+
+- **VS Code:** Install the fork's WIT Language Server VSIX from [GitHub Releases][releases].
+  It downloads the matching server on first use. Set `wit-language-server.server.path`
+  to use an installed binary instead. If you renamed the standalone server, set
+  `wit-language-server.server.mode` to `standalone`. Reload the window after changing
+  either [setting](plugins/vscode/README.md).
+- **Zed:** The [WIT extension][zed-wit] looks for `wit` on PATH and starts it with
+  `serve`. It won't find the fork's `wit-cli` or `wit-lsp` by name. The fork's
+  CLI still accepts `serve` as an alias for `language-server`. [chiploom/zed-wit][chiploom-zed-wit]
+  is a separate development extension with its own server.
+- **Other LSP clients:** Run `wit-lsp --stdio` with `LISTEN`, `CONNECT`, and `STDIO` unset.
 
 ## Features
+
+The fork adds alias-aware navigation and rename, hover with declarations and docs,
+hierarchical document symbols, and workspace-wide symbol and reference search.
+Definition lookup follows imports, versioned package paths, and world includes.
+It also discovers unopened WIT files and handles incremental editor updates.
+
+The parser uses the [Bytecode Alliance WIT grammar][grammar]. The compiler
+represents fallible resource constructors, async functions, futures, streams,
+maps, and fixed-length lists.
 
 - [x] Basic Syntax Highlighting
 - [x] Code Folding
@@ -33,27 +92,6 @@ An alternative Language Server implementation for [WIT][wit].
   - [ ] Inline type alias
   - [ ] Merge imports
   - [ ] Sort items
-
-## Install
-
-This fork renames the upstream `wit` command to `wit-cli` and adds a standalone
-`wit-lsp` executable. Configure your editor to run `wit-lsp --stdio`
-with `LISTEN`, `CONNECT`, and `STDIO` unset.
-
-Prebuilt binaries are available from [GitHub Releases](https://github.com/kjanat/wit-lsp/releases).
-You can also install either tool from source with Cargo.
-
-```sh
-cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked wit-lsp
-cargo install --git https://github.com/kjanat/wit-lsp --branch master --locked wit-cli
-```
-
-In VS Code, the extension downloads the server from GitHub Releases on first use.
-Set `wit-language-server.server.path` to use a local executable. The extension
-adds `language-server` for other executable names, including renamed CLIs and
-wrappers. For a renamed
-standalone server, set `wit-language-server.server.mode` to `standalone`.
-Reload the window after changing either [setting](plugins/vscode/README.md).
 
 ## Logging
 
@@ -112,10 +150,15 @@ The intent of this crate is to be free of soundness bugs. The developers will
 do their best to avoid them, and welcome help in analysing and fixing them.
 
 [api-docs]: https://kjanat.github.io/wit-lsp/crate-docs
+[chiploom-zed-wit]: https://github.com/chiploom/zed-wit
 [coverage]: https://kjanat.github.io/wit-lsp/coverage
 [crev]: https://github.com/crev-dev/cargo-crev
 [error-codes]: https://kjanat.github.io/wit-lsp/error-codes.html
+[grammar]: https://github.com/bytecodealliance/tree-sitter-wit
+[releases]: https://github.com/kjanat/wit-lsp/releases
+[upstream]: https://github.com/Michael-F-Bryan/wit-lsp
 [vscode-wit]: https://github.com/bytecodealliance/vscode-wit
 [wit]: https://github.com/WebAssembly/component-model/blob/main/design/mvp/WIT.md
+[zed-wit]: https://zed.dev/extensions/wit
 
 <!-- rumdl-disable-file -->
