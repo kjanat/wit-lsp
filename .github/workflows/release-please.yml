@@ -110,10 +110,7 @@ jobs:
           skip-github-pull-request: ${{ steps.mode.outputs.result == 'release' }}
           skip-github-release: ${{ steps.mode.outputs.result == 'plan' }}
       - uses: actions/checkout@v7
-        if: &formatReleasePr >-
-          steps.mode.outputs.result == 'plan' &&
-          steps.please.outputs.prs_created == 'true' &&
-          fromJSON(steps.please.outputs.pr).headBranchName == 'release-please--branches--master'
+        if: &formatReleasePr steps.please.outputs.prs_created == 'true'
         with:
           ref: release-please--branches--master
           persist-credentials: false
@@ -121,15 +118,7 @@ jobs:
       - name: Format generated release changelogs
         if: *formatReleasePr
         working-directory: release-pr
-        shell: bash
-        run: |
-          changelogs=$(jq -er '.packages | keys[] | . + "/CHANGELOG.md"' .github/release-please/config.json)
-          mapfile -t candidates <<< "$changelogs"
-          tracked=$(git ls-files -- "${candidates[@]}")
-          if [[ -z "$tracked" ]]; then exit 0; fi
-          mapfile -t files <<< "$tracked"
-          npx -y @kprint/kprint fmt -- "${files[@]}"
-          git add -- "${files[@]}"
+        run: npx -y @kprint/kprint fmt "crates/wit-*/CHANGELOG.md" "plugins/vscode/CHANGELOG.md"
       - name: Push formatted changelogs to the release PR
         if: *formatReleasePr
         working-directory: release-pr
@@ -137,9 +126,9 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
-          if git diff --cached --quiet; then exit 0; fi
+          if git diff --quiet; then exit 0; fi
           git -c user.name='wit-lsp release automation' -c user.email='wit-lsp-release@users.noreply.github.com' \
-            commit -m 'docs: format generated release changelogs'
+            commit -am 'docs: format generated release changelogs'
           git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
             push origin HEAD:refs/heads/release-please--branches--master
       - name: Read release outputs
