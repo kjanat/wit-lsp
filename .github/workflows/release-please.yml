@@ -119,7 +119,7 @@ jobs:
         if: *formatReleasePr
         with:
           working-directory: release-pr
-          args: '["crates/wit-*/CHANGELOG.md","plugins/vscode/CHANGELOG.md"]'
+          args: '["**/CHANGELOG.md"]'
       - name: Push formatted changelogs to the release PR
         if: *formatReleasePr
         working-directory: release-pr
