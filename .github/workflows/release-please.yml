@@ -115,10 +115,11 @@ jobs:
           ref: release-please--branches--master
           persist-credentials: false
           path: release-pr
-      - name: Format generated release changelogs
+      - uses: kjanat/kprint@action/v1/fmt
         if: *formatReleasePr
-        working-directory: release-pr
-        run: npx -y @kprint/kprint fmt "crates/wit-*/CHANGELOG.md" "plugins/vscode/CHANGELOG.md"
+        with:
+          working-directory: release-pr
+          args: '["crates/wit-*/CHANGELOG.md","plugins/vscode/CHANGELOG.md"]'
       - name: Push formatted changelogs to the release PR
         if: *formatReleasePr
         working-directory: release-pr
