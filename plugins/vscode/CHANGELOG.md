@@ -4,6 +4,16 @@ All notable changes to the WIT Language Server extension will be documented in t
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [1.3.0](https://github.com/kjanat/wit-lsp/compare/vscode-plugin-v1.2.0...vscode-plugin-v1.3.0) (2026-12-21)
+
+### Features
+
+- native ARM64 release assets ([#28](https://github.com/kjanat/wit-lsp/issues/28)) ([83decef](https://github.com/kjanat/wit-lsp/commit/83decef90f9ee1017edccc33d845bda813e67117))
+
+### Bug Fixes
+
+- **vscode:** override vulnerable test dependencies ([#39](https://github.com/kjanat/wit-lsp/issues/39)) ([2aef37e](https://github.com/kjanat/wit-lsp/commit/2aef37e1a50189bd2c2f3dae2b6342d4d3998f23))
+
 ## [1.2.0](https://github.com/kjanat/wit-lsp/compare/vscode-plugin-v1.1.0...vscode-plugin-v1.2.0) (2026-12-20)
 
 ### Features
