@@ -109,6 +109,29 @@ jobs:
           manifest-file: .github/release-please/manifest.json
           skip-github-pull-request: ${{ steps.mode.outputs.result == 'release' }}
           skip-github-release: ${{ steps.mode.outputs.result == 'plan' }}
+      - uses: actions/checkout@v7
+        if: &formatReleasePr steps.please.outputs.prs_created == 'true'
+        with:
+          ref: release-please--branches--master
+          persist-credentials: false
+          path: release-pr
+      - uses: kjanat/kprint@action/v1/fmt
+        if: *formatReleasePr
+        with:
+          working-directory: release-pr
+          args: '["**/CHANGELOG.md"]'
+      - name: Push formatted changelogs to the release PR
+        if: *formatReleasePr
+        working-directory: release-pr
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          ${{ insert }}: ${{ fromJSON(steps.app.outputs.git-identity) }}
+        run: |
+          if git diff --quiet; then exit 0; fi
+          git commit -am 'docs: format generated release changelogs'
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push origin HEAD:refs/heads/release-please--branches--master
       - name: Read release outputs
         id: release_data
         env:
